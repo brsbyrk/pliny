@@ -277,6 +277,48 @@ impl Store {
     }
 
     /// Get entries in a collection.
+    pub fn list_all(&self, limit: usize) -> Result<Vec<crate::search::SearchResult>> {
+        let conn = self.conn();
+        let mut stmt = conn.prepare(
+            "SELECT id, title, source_url, source_type, created_at, starred,
+                    coalesce(tags, '[]'), substr(content, 1, 200)
+             FROM entries ORDER BY created_at DESC LIMIT ?1"
+        )?;
+        let rows = stmt.query_map(rusqlite::params![limit], |row| {
+            let tags_str: String = row.get(6).unwrap_or_default();
+            Ok(crate::search::SearchResult {
+                id: row.get(0)?, title: row.get(1)?, source_url: row.get(2)?,
+                source_type: row.get(3)?, created_at: row.get(4)?,
+                starred: row.get::<_, i32>(5)? != 0,
+                snippet: row.get(7)?,
+                tags: serde_json::from_str(&tags_str).unwrap_or_default(),
+            })
+        })?;
+        rows.collect::<Result<Vec<_>, _>>().map_err(Into::into)
+    }
+
+    /// List starred entries.
+    pub fn list_starred(&self) -> Result<Vec<crate::search::SearchResult>> {
+        let conn = self.conn();
+        let mut stmt = conn.prepare(
+            "SELECT id, title, source_url, source_type, created_at, starred,
+                    coalesce(tags, '[]'), substr(content, 1, 200)
+             FROM entries WHERE starred = 1 ORDER BY created_at DESC"
+        )?;
+        let rows = stmt.query_map([], |row| {
+            let tags_str: String = row.get(6).unwrap_or_default();
+            Ok(crate::search::SearchResult {
+                id: row.get(0)?, title: row.get(1)?, source_url: row.get(2)?,
+                source_type: row.get(3)?, created_at: row.get(4)?,
+                starred: row.get::<_, i32>(5)? != 0,
+                snippet: row.get(7)?,
+                tags: serde_json::from_str(&tags_str).unwrap_or_default(),
+            })
+        })?;
+        rows.collect::<Result<Vec<_>, _>>().map_err(Into::into)
+    }
+
+    /// Get entries in a collection.
     pub fn get_collection_entries(&self, collection_id: &str, limit: usize) -> Result<Vec<crate::search::SearchResult>> {
         let conn = self.conn();
         let mut stmt = conn.prepare(

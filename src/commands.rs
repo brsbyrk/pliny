@@ -106,6 +106,79 @@ pub async fn stats(config: &pliny::config::Config) -> Result<()> {
     Ok(())
 }
 
+/// Export entries as a markdown reading list.
+pub async fn export_entries(
+    config: &pliny::config::Config,
+    starred: bool,
+    collection: Option<&str>,
+    output_file: Option<&str>,
+) -> Result<()> {
+    let db_path = config.data_dir.join("pliny.db");
+    let store = pliny::store::Store::open(&db_path)?;
+
+    // Get entries
+    let entries: Vec<_> = if starred {
+        store.list_starred()?
+    } else if let Some(col_name) = collection {
+        let cols = store.list_collections()?;
+        let col_id = cols.iter()
+            .find(|(_, name, _)| name.to_lowercase() == col_name.to_lowercase())
+            .map(|(id, _, _)| id.clone());
+        match col_id {
+            Some(id) => store.get_collection_entries(&id, 1000)?,
+            None => {
+                eprintln!("Collection not found: {col_name}");
+                return Ok(());
+            }
+        }
+    } else {
+        store.list_all(1000)?
+    };
+
+    let mut md = String::new();
+    md.push_str("# 📚 Pliny Reading List\n\n");
+    if starred { md.push_str("*(starred entries only)*\n\n"); }
+    if let Some(c) = collection { md.push_str(&format!("*collection: {c}*\n\n")); }
+
+    // Group by source type
+    let sources = ["web", "github", "x", "youtube", "reddit", "note", "feed"];
+    for src in &sources {
+        let group: Vec<_> = entries.iter().filter(|e| e.source_type == *src).collect();
+        if group.is_empty() { continue; }
+        let label = match *src {
+            "web" => "🌐 Web", "github" => "🐙 GitHub", "x" => "🐦 X",
+            "youtube" => "▶️ YouTube", "reddit" => "💬 Reddit",
+            "note" => "📝 Notes", "feed" => "📡 Feed", _ => src,
+        };
+        md.push_str(&format!("\n## {label}\n\n"));
+        for e in &group {
+            let date = &e.created_at[..10];
+            let star = if e.starred { " ⭐" } else { "" };
+            if e.source_url.is_empty() {
+                md.push_str(&format!("- **{title}** — *{date}*{star}\n  {snippet}\n\n",
+                    title = e.title, snippet = e.snippet));
+            } else {
+                md.push_str(&format!("- [{title}]({url}) — *{date}*{star}\n  {snippet}\n\n",
+                    title = e.title, url = e.source_url, snippet = e.snippet));
+            }
+        }
+    }
+
+    if entries.is_empty() {
+        md.push_str("No entries to export.\n");
+    }
+
+    // Write
+    if let Some(path) = output_file {
+        std::fs::write(path, &md)?;
+        eprintln!("Exported {} entries to {path}", entries.len());
+    } else {
+        println!("{md}");
+    }
+
+    Ok(())
+}
+
 /// Import bookmarks from a file (browser export, Pocket, Raindrop).
 pub async fn import_file(config: &pliny::config::Config, path: &str) -> Result<()> {
     let db_path = config.data_dir.join("pliny.db");

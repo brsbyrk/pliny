@@ -45,6 +45,18 @@ enum Command {
     },
     /// Show knowledge base statistics
     Stats,
+    /// Export entries as markdown
+    Export {
+        /// Only starred entries
+        #[arg(long)]
+        starred: bool,
+        /// Filter by collection name
+        #[arg(long)]
+        collection: Option<String>,
+        /// Output file (prints to stdout if omitted)
+        #[arg(short, long)]
+        output: Option<String>,
+    },
 }
 
 #[tokio::main]
@@ -86,6 +98,10 @@ async fn main() -> anyhow::Result<()> {
         Command::Stats => {
             let config = pliny::config::Config::from_env();
             commands::stats(&config).await?;
+        }
+        Command::Export { starred, collection, output } => {
+            let config = pliny::config::Config::from_env();
+            commands::export_entries(&config, starred, collection.as_deref(), output.as_deref()).await?;
         }
     }
 
