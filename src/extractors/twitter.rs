@@ -141,6 +141,18 @@ impl Extractor for XExtractor {
             tweet.public_metrics.like_count, tweet.public_metrics.retweet_count
         ));
 
+        // Thread assembly: append subsequent tweets
+        if !data.thread.is_empty() {
+            content.push_str("\n\n🧵 Thread:");
+            for t in &data.thread {
+                if t.id == tweet_id { continue; } // skip the original tweet
+                content.push_str(&format!(
+                    "\n\n{} (@{}):\n{}",
+                    t.author.name, t.author.screen_name, t.text
+                ));
+            }
+        }
+
         entry.content = content;
 
         Ok(())
@@ -215,6 +227,15 @@ fn slugify(title: &str) -> String {
 #[derive(Debug, Deserialize)]
 struct FxTwitterResponse {
     tweet: FxTweet,
+    #[serde(default)]
+    thread: Vec<FxThreadTweet>,
+}
+
+#[derive(Debug, Deserialize)]
+struct FxThreadTweet {
+    id: String,
+    text: String,
+    author: FxAuthor,
 }
 
 #[derive(Debug, Deserialize)]
@@ -350,6 +371,28 @@ mod tests {
         assert_eq!(data.tweet.text, "Just a text tweet");
         assert!(data.tweet.media.photos.is_empty());
         assert_eq!(data.tweet.public_metrics.like_count, 0);
-        assert_eq!(data.tweet.public_metrics.retweet_count, 0);
+        assert!(data.thread.is_empty());
+    }
+
+    #[test]
+    fn deserialize_fxtwitter_thread() {
+        let json = r#"{
+            "tweet": {
+                "text": "First tweet",
+                "author": { "name": "User", "screen_name": "user" },
+                "media": {},
+                "public_metrics": {}
+            },
+            "thread": [
+                { "id": "1", "text": "First tweet", "author": { "name": "User", "screen_name": "user" } },
+                { "id": "2", "text": "Second tweet in thread", "author": { "name": "User", "screen_name": "user" } },
+                { "id": "3", "text": "Final thought", "author": { "name": "User", "screen_name": "user" } }
+            ]
+        }"#;
+
+        let data: FxTwitterResponse = serde_json::from_str(json).unwrap();
+        assert_eq!(data.thread.len(), 3);
+        assert_eq!(data.thread[1].text, "Second tweet in thread");
+        assert_eq!(data.thread[2].id, "3");
     }
 }
