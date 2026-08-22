@@ -1,0 +1,226 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>Pliny — Your knowledge, with receipts.</title>
+<meta name="description" content="Pliny captures everything you save and remembers who wrote what — you or your AI — and how much to trust it. Local-first, zero-knowledge, open source." />
+<meta property="og:title" content="Pliny — Your knowledge, with receipts." />
+<meta property="og:description" content="A local-first knowledge base for you and your AI agents, with full provenance." />
+<script src="https://cdn.tailwindcss.com"></script>
+<script>
+  tailwind.config = { darkMode: 'class' };
+  // The sync server (pliny-cloud) that the waitlist form posts to.
+  const WAITLIST_URL = "https://sync.pliny.io/api/waitlist";
+</script>
+<style>
+  :root { color-scheme: dark; }
+  body { font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif; }
+  .grad-text { background: linear-gradient(135deg,#a78bfa 0%,#f0abfc 100%); -webkit-background-clip: text; background-clip: text; color: transparent; }
+  .browser-dot { width: 10px; height: 10px; border-radius: 9999px; }
+</style>
+</head>
+<body class="bg-zinc-950 text-zinc-200 antialiased">
+
+<!-- Nav -->
+<header class="max-w-6xl mx-auto px-6 py-6 flex items-center justify-between">
+  <div class="flex items-center gap-2 font-semibold text-lg">
+    <span class="inline-block w-6 h-6 rounded-md bg-gradient-to-br from-violet-500 to-fuchsia-500"></span>
+    Pliny
+  </div>
+  <nav class="flex items-center gap-6 text-sm text-zinc-400">
+    <a href="#what" class="hover:text-zinc-100">What it is</a>
+    <a href="#private" class="hover:text-zinc-100">Private</a>
+    <a href="#ai" class="hover:text-zinc-100">AI</a>
+    <a href="https://github.com/brsbyrk/pliny" class="hover:text-zinc-100" target="_blank" rel="noopener">GitHub</a>
+    <a href="#waitlist" class="px-4 py-2 rounded-lg bg-violet-600 hover:bg-violet-500 text-white font-medium">Join waitlist</a>
+  </nav>
+</header>
+
+<!-- Hero -->
+<section class="max-w-6xl mx-auto px-6 pt-16 pb-20 text-center">
+  <div class="inline-flex items-center gap-2 px-3 py-1 rounded-full border border-zinc-800 bg-zinc-900 text-xs text-zinc-400 mb-6">
+    <span class="w-1.5 h-1.5 rounded-full bg-emerald-400"></span>
+    Open source · Local-first · Zero-knowledge
+  </div>
+  <h1 class="text-5xl md:text-6xl font-bold tracking-tight text-white leading-tight">
+    Your knowledge,<br /><span class="grad-text">with receipts.</span>
+  </h1>
+  <p class="mt-6 text-lg text-zinc-400 max-w-2xl mx-auto leading-relaxed">
+    Pliny captures everything you save — articles, tweets, repos, notes — and remembers
+    <strong class="text-zinc-200">who wrote what</strong>. You, or your AI. And
+    <strong class="text-zinc-200">how much to trust it</strong>.
+  </p>
+  <div class="mt-10 flex items-center justify-center gap-4">
+    <a href="#waitlist" class="px-6 py-3 rounded-xl bg-violet-600 hover:bg-violet-500 text-white font-semibold shadow-lg shadow-violet-900/40 transition">Join the waitlist</a>
+    <a href="https://github.com/brsbyrk/pliny" class="px-6 py-3 rounded-xl border border-zinc-800 hover:border-zinc-600 text-zinc-200 font-semibold transition" target="_blank" rel="noopener">Star on GitHub →</a>
+  </div>
+
+  <!-- Screenshot -->
+  <div class="mt-16 max-w-4xl mx-auto">
+    <div class="rounded-xl border border-zinc-800 bg-zinc-900/60 overflow-hidden shadow-2xl shadow-black/60">
+      <div class="flex items-center gap-2 px-4 py-3 border-b border-zinc-800 bg-zinc-900">
+        <span class="browser-dot bg-red-400/80"></span>
+        <span class="browser-dot bg-yellow-400/80"></span>
+        <span class="browser-dot bg-emerald-400/80"></span>
+        <span class="ml-3 text-xs text-zinc-500 font-mono">localhost:3131</span>
+      </div>
+      <img src="assets/dashboard.png" alt="Pliny dashboard" class="w-full" loading="lazy" />
+    </div>
+  </div>
+</section>
+
+<!-- What it is -->
+<section id="what" class="border-t border-zinc-900">
+  <div class="max-w-6xl mx-auto px-6 py-20">
+    <h2 class="text-3xl font-bold text-white">One home for everything you save</h2>
+    <p class="mt-3 text-zinc-400 max-w-2xl">Pliny is a single binary that lives on your machine. No account. No server. No lock-in.</p>
+    <div class="mt-10 grid md:grid-cols-3 gap-6">
+      <div class="rounded-xl border border-zinc-800 bg-zinc-900/40 p-6">
+        <div class="text-2xl mb-3">📥</div>
+        <h3 class="font-semibold text-white">Capture anything</h3>
+        <p class="mt-2 text-sm text-zinc-400">Articles, tweets, GitHub repos, YouTube, Reddit, RSS feeds, bookmarks, or plain notes — Pliny extracts and stores them all.</p>
+      </div>
+      <div class="rounded-xl border border-zinc-800 bg-zinc-900/40 p-6">
+        <div class="text-2xl mb-3">🔎</div>
+        <h3 class="font-semibold text-white">Search by meaning</h3>
+        <p class="mt-2 text-sm text-zinc-400">Full-text plus semantic search fused together. Find the idea you half-remember, not just the exact words.</p>
+      </div>
+      <div class="rounded-xl border border-zinc-800 bg-zinc-900/40 p-6">
+        <div class="text-2xl mb-3">🔗</div>
+        <h3 class="font-semibold text-white">Connect the dots</h3>
+        <p class="mt-2 text-sm text-zinc-400">Link related ideas with typed connections — supports, contradicts, references. Your knowledge becomes a graph, not a pile.</p>
+      </div>
+    </div>
+  </div>
+</section>
+
+<!-- Private by design -->
+<section id="private" class="border-t border-zinc-900">
+  <div class="max-w-6xl mx-auto px-6 py-20 grid md:grid-cols-2 gap-12 items-center">
+    <div>
+      <h2 class="text-3xl font-bold text-white">Private by design</h2>
+      <p class="mt-4 text-zinc-400 leading-relaxed">
+        Your knowledge lives in a SQLite file on your machine. Backup is
+        <strong class="text-zinc-200">zero-knowledge</strong> — encrypted with a key derived from your
+        password before it ever leaves your device. Even the server can't read it.
+      </p>
+      <ul class="mt-6 space-y-3 text-sm text-zinc-400">
+        <li class="flex items-start gap-3"><span class="text-emerald-400 mt-0.5">✓</span> Local-first — you own the bytes.</li>
+        <li class="flex items-start gap-3"><span class="text-emerald-400 mt-0.5">✓</span> Zero-knowledge encryption (Argon2id + AES-256-GCM).</li>
+        <li class="flex items-start gap-3"><span class="text-emerald-400 mt-0.5">✓</span> No telemetry, no accounts, no cloud required.</li>
+      </ul>
+    </div>
+    <div class="rounded-xl border border-zinc-800 bg-zinc-900/60 overflow-hidden shadow-2xl shadow-black/60">
+      <div class="flex items-center gap-2 px-4 py-3 border-b border-zinc-800 bg-zinc-900">
+        <span class="browser-dot bg-red-400/80"></span>
+        <span class="browser-dot bg-yellow-400/80"></span>
+        <span class="browser-dot bg-emerald-400/80"></span>
+      </div>
+      <img src="assets/receipts.png" alt="Pliny provenance — AI-authored entry with confidence and connection" class="w-full" loading="lazy" />
+    </div>
+  </div>
+</section>
+
+<!-- Built for you and your AI -->
+<section id="ai" class="border-t border-zinc-900">
+  <div class="max-w-6xl mx-auto px-6 py-20">
+    <h2 class="text-3xl font-bold text-white text-center">Built for you <span class="grad-text">and your AI</span></h2>
+    <p class="mt-3 text-zinc-400 text-center max-w-2xl mx-auto">As AI agents start writing into your life, you need to know what's verified and what's a guess.</p>
+    <div class="mt-12 grid md:grid-cols-2 gap-6 max-w-4xl mx-auto">
+      <div class="rounded-xl border border-zinc-800 bg-zinc-900/40 p-6">
+        <h3 class="font-semibold text-white">Provenance, always</h3>
+        <p class="mt-2 text-sm text-zinc-400 leading-relaxed">
+          Every entry records <strong class="text-zinc-200">who wrote it</strong> — human or a specific AI agent —
+          plus a confidence score and the sources it was derived from. You can always trace
+          an idea back to its origin.
+        </p>
+      </div>
+      <div class="rounded-xl border border-zinc-800 bg-zinc-900/40 p-6">
+        <h3 class="font-semibold text-white">MCP-native</h3>
+        <p class="mt-2 text-sm text-zinc-400 leading-relaxed">
+          Pliny speaks the <strong class="text-zinc-200">Model Context Protocol</strong>, so Claude Code, Cursor,
+          and other agents can read <em>and write</em> your knowledge — with the same
+          provenance tracked for everything they add.
+        </p>
+      </div>
+    </div>
+  </div>
+</section>
+
+<!-- Backup & sync -->
+<section class="border-t border-zinc-900">
+  <div class="max-w-6xl mx-auto px-6 py-20 text-center">
+    <h2 class="text-3xl font-bold text-white">Never lose your knowledge</h2>
+    <p class="mt-3 text-zinc-400 max-w-2xl mx-auto">
+      One command backs up your entire knowledge base — encrypted, versioned, and recoverable
+      from any device. <span class="text-zinc-200">Free forever locally; encrypted sync is the paid tier.</span>
+    </p>
+    <div class="mt-8 inline-flex items-center gap-2 px-4 py-2 rounded-full border border-zinc-800 bg-zinc-900 text-sm text-zinc-400">
+      <span class="font-mono text-violet-400">pliny backup</span> → encrypted → synced
+    </div>
+  </div>
+</section>
+
+<!-- Waitlist -->
+<section id="waitlist" class="border-t border-zinc-900">
+  <div class="max-w-3xl mx-auto px-6 py-20 text-center">
+    <h2 class="text-3xl font-bold text-white">Be first to know</h2>
+    <p class="mt-3 text-zinc-400">Pliny is in active development. Drop your email and we'll tell you when it's ready.</p>
+    <form id="waitlist-form" class="mt-8 flex flex-col sm:flex-row gap-3 justify-center max-w-md mx-auto">
+      <input type="email" id="email" required placeholder="you@example.com"
+             class="flex-1 px-4 py-3 rounded-xl bg-zinc-900 border border-zinc-800 focus:border-violet-500 focus:outline-none text-zinc-100 placeholder-zinc-500" />
+      <button type="submit" id="submit-btn"
+              class="px-6 py-3 rounded-xl bg-violet-600 hover:bg-violet-500 text-white font-semibold transition">Join</button>
+    </form>
+    <p id="form-status" class="mt-4 text-sm h-5"></p>
+    <p class="mt-8 text-xs text-zinc-600">Open source, MIT licensed. <a href="https://github.com/brsbyrk/pliny" class="text-zinc-500 hover:text-zinc-300" target="_blank" rel="noopener">github.com/brsbyrk/pliny</a></p>
+  </div>
+</section>
+
+<footer class="border-t border-zinc-900">
+  <div class="max-w-6xl mx-auto px-6 py-8 flex flex-col md:flex-row items-center justify-between text-xs text-zinc-600">
+    <span>© 2026 Pliny. Your knowledge, with receipts.</span>
+    <div class="flex gap-6">
+      <a href="https://github.com/brsbyrk/pliny/blob/main/PRIVACY.md" class="hover:text-zinc-400">Privacy</a>
+      <a href="https://github.com/brsbyrk/pliny/blob/main/TERMS.md" class="hover:text-zinc-400">Terms</a>
+      <a href="https://github.com/brsbyrk/pliny" class="hover:text-zinc-400">GitHub</a>
+    </div>
+  </div>
+</footer>
+
+<script>
+  const form = document.getElementById('waitlist-form');
+  const status = document.getElementById('form-status');
+  const btn = document.getElementById('submit-btn');
+  form.addEventListener('submit', async (e) => {
+    e.preventDefault();
+    const email = document.getElementById('email').value.trim();
+    if (!email) return;
+    btn.disabled = true;
+    btn.textContent = 'Joining...';
+    status.textContent = '';
+    try {
+      const res = await fetch(WAITLIST_URL, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ email }),
+      });
+      if (res.ok) {
+        status.textContent = "✓ You're on the list.";
+        status.className = 'mt-4 text-sm text-emerald-400';
+        form.reset();
+      } else {
+        throw new Error('bad status');
+      }
+    } catch (err) {
+      status.textContent = 'Something went wrong — please try again.';
+      status.className = 'mt-4 text-sm text-red-400';
+    } finally {
+      btn.disabled = false;
+      btn.textContent = 'Join';
+    }
+  });
+</script>
+</body>
+</html>
