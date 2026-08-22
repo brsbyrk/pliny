@@ -228,15 +228,14 @@ pub async fn note(config: &pliny::config::Config, content: &str, title: Option<&
 
     let id = format!("note-{}-{}", slug, &chrono::Utc::now().timestamp() % 100000);
 
-    let entry = Entry {
-        id: EntryId(id),
-        source_url: String::new(),
+    let entry = Entry::captured(
+        EntryId(id),
+        String::new(),
         title,
-        content: content.to_string(),
-        source_type: SourceType::Note,
-        tags: Vec::new(),
-        created_at: chrono::Utc::now(),
-    };
+        content.to_string(),
+        SourceType::Note,
+        Vec::new(),
+    );
 
     let db_path = config.data_dir.join("pliny.db");
     let store = pliny::store::Store::open(&db_path)?;

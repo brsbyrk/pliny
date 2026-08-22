@@ -227,6 +227,9 @@ async fn create_note(
         source_type: crate::core::SourceType::Note,
         tags: Vec::new(),
         created_at: chrono::Utc::now(),
+        author: crate::core::Author::Human,
+        derived_from: Vec::new(),
+        confidence: 1.0,
     };
 
     state.store.insert(&entry)

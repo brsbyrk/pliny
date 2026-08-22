@@ -76,15 +76,14 @@ async fn store_persists_entry() {
 
     let store = Store::open_in_memory().unwrap();
 
-    let entry = Entry {
-        id: EntryId("test-entry".into()),
-        source_url: "https://example.com".into(),
-        title: "Test".into(),
-        content: "Content".into(),
-        source_type: SourceType::Web,
-        tags: vec!["test".into()],
-        created_at: chrono::Utc::now(),
-    };
+    let entry = Entry::captured(
+        EntryId("test-entry".into()),
+        "https://example.com".into(),
+        "Test".into(),
+        "Content".into(),
+        SourceType::Web,
+        vec!["test".into()],
+    );
 
     store.insert(&entry).unwrap();
     assert_eq!(store.count().unwrap(), 1);

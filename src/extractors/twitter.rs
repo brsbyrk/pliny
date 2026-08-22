@@ -13,7 +13,7 @@ use scraper::{Html, Selector};
 use serde::Deserialize;
 use url::Url;
 
-use crate::core::{Entry, EntryId, Extractor, SourceType};
+use crate::core::{Author, Entry, EntryId, Extractor, SourceType};
 
 pub struct XExtractor;
 
@@ -83,6 +83,9 @@ impl Extractor for XExtractor {
             source_type: SourceType::X,
             tags: Vec::new(),
             created_at: chrono::Utc::now(),
+            author: Author::Human,
+            derived_from: Vec::new(),
+            confidence: 1.0,
         }))
     }
 

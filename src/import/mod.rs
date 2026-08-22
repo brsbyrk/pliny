@@ -224,6 +224,9 @@ pub async fn ingest_file(path: &Path, store: &crate::store::Store) -> Result<Imp
                     source_type: crate::core::SourceType::Web,
                     tags: link.tags.clone(),
                     created_at: chrono::Utc::now(),
+                    author: crate::core::Author::Human,
+                    derived_from: Vec::new(),
+                    confidence: 1.0,
                 };
                 match store.insert(&entry) {
                     Ok(true) => stats.imported += 1,

@@ -58,12 +58,15 @@ impl Store {
         };
         if exists { return Ok(false); }
         conn.execute(
-            "INSERT INTO entries (id, source_url, title, content, source_type, tags, created_at, modified_at)
-             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?7)",
+            "INSERT INTO entries (id, source_url, title, content, source_type, tags, created_at, modified_at, author, derived_from, confidence)
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?7, ?8, ?9, ?10)",
             rusqlite::params![
                 entry.id.to_string(), entry.source_url, entry.title, entry.content,
                 entry.source_type.as_str(), serde_json::to_string(&entry.tags)?,
                 entry.created_at.to_rfc3339(),
+                entry.author.as_str(),
+                serde_json::to_string(&entry.derived_from)?,
+                entry.confidence,
             ],
         )?;
         Ok(true)
@@ -190,12 +193,14 @@ impl Store {
         let count: usize = conn.query_row("SELECT COUNT(*) FROM entries", [], |r| r.get(0))?;
         if count == 0 { return Ok(None); }
         let mut stmt = conn.prepare(
-            "SELECT id, source_url, title, content, source_type, tags, created_at
+            "SELECT id, source_url, title, content, source_type, tags, created_at, author, derived_from, confidence
              FROM entries ORDER BY RANDOM() LIMIT 1"
         )?;
         let mut rows = stmt.query_map([], |row| {
             let tags_str: String = row.get(5).unwrap_or_default();
             let created_at: String = row.get(6)?;
+            let author_str: String = row.get(7).unwrap_or_default();
+            let derived_str: String = row.get(8).unwrap_or_default();
             Ok(crate::core::Entry {
                 id: crate::core::EntryId(row.get(0)?),
                 source_url: row.get(1)?,
@@ -217,6 +222,9 @@ impl Store {
                 created_at: chrono::DateTime::parse_from_rfc3339(&created_at)
                     .map(|dt| dt.with_timezone(&chrono::Utc))
                     .unwrap_or_else(|_| chrono::Utc::now()),
+                author: crate::core::Author::from_str(&author_str),
+                derived_from: serde_json::from_str(&derived_str).unwrap_or_default(),
+                confidence: row.get(9).unwrap_or(1.0),
             })
         })?;
         Ok(rows.next().transpose()?)
@@ -337,6 +345,51 @@ impl Store {
                 starred: row.get::<_, i32>(5)? != 0,
                 snippet: row.get(7)?,
                 tags: serde_json::from_str(&tags_str).unwrap_or_default(),
+            })
+        })?;
+        rows.collect::<Result<Vec<_>, _>>().map_err(Into::into)
+    }
+
+    /// Add a typed connection between two entries.
+    pub fn add_connection(&self, conn: &crate::core::Connection) -> Result<()> {
+        let db = self.conn();
+        db.execute(
+            "INSERT INTO connections (from_id, to_id, kind, author, note, confidence, created_at)
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)",
+            rusqlite::params![
+                conn.from.to_string(),
+                conn.to.to_string(),
+                conn.kind.as_str(),
+                conn.author.as_str(),
+                conn.note,
+                conn.confidence,
+                conn.created_at.to_rfc3339(),
+            ],
+        )?;
+        Ok(())
+    }
+
+    /// List connections from or to an entry.
+    pub fn list_connections(&self, entry_id: &str) -> Result<Vec<crate::core::Connection>> {
+        let db = self.conn();
+        let mut stmt = db.prepare(
+            "SELECT from_id, to_id, kind, author, note, confidence, created_at
+             FROM connections WHERE from_id = ?1 OR to_id = ?1
+             ORDER BY created_at DESC"
+        )?;
+        let rows = stmt.query_map(rusqlite::params![entry_id], |row| {
+            let created_at: String = row.get(6)?;
+            Ok(crate::core::Connection {
+                from: crate::core::EntryId(row.get(0)?),
+                to: crate::core::EntryId(row.get(1)?),
+                kind: crate::core::ConnectionKind::from_str(&row.get::<_, String>(2)?)
+                    .unwrap_or(crate::core::ConnectionKind::References),
+                author: crate::core::Author::from_str(&row.get::<_, String>(3)?),
+                note: row.get(4)?,
+                confidence: row.get(5)?,
+                created_at: chrono::DateTime::parse_from_rfc3339(&created_at)
+                    .map(|dt| dt.with_timezone(&chrono::Utc))
+                    .unwrap_or_else(|_| chrono::Utc::now()),
             })
         })?;
         rows.collect::<Result<Vec<_>, _>>().map_err(Into::into)

@@ -5,7 +5,7 @@ use async_trait::async_trait;
 use std::io::Cursor;
 use url::Url;
 
-use crate::core::{Entry, EntryId, Extractor, SourceType};
+use crate::core::{Author, Entry, EntryId, Extractor, SourceType};
 
 pub struct WebExtractor;
 
@@ -57,6 +57,9 @@ impl Extractor for WebExtractor {
             source_type: SourceType::Web,
             tags: Vec::new(),
             created_at: chrono::Utc::now(),
+            author: Author::Human,
+            derived_from: Vec::new(),
+            confidence: 1.0,
         }))
     }
 

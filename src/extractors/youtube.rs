@@ -11,7 +11,7 @@ use async_trait::async_trait;
 use serde::Deserialize;
 use url::Url;
 
-use crate::core::{Entry, EntryId, Extractor, SourceType};
+use crate::core::{Author, Entry, EntryId, Extractor, SourceType};
 
 pub struct YouTubeExtractor;
 
@@ -71,6 +71,9 @@ impl Extractor for YouTubeExtractor {
             source_type: SourceType::YouTube,
             tags: Vec::new(),
             created_at: chrono::Utc::now(),
+            author: Author::Human,
+            derived_from: Vec::new(),
+            confidence: 1.0,
         }))
     }
 

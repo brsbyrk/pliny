@@ -121,7 +121,7 @@ impl Store {
     pub fn get_entry(&self, id: &str) -> Result<Option<crate::core::Entry>> {
         let conn = self.conn();
         let mut stmt = conn.prepare(
-            "SELECT id, source_url, title, content, source_type, tags, created_at
+            "SELECT id, source_url, title, content, source_type, tags, created_at, author, derived_from, confidence
              FROM entries WHERE id = ?"
         )?;
 
@@ -129,6 +129,8 @@ impl Store {
             let tags_str: String = row.get(5).unwrap_or_default();
             let tags: Vec<String> = serde_json::from_str(&tags_str).unwrap_or_default();
             let created_at: String = row.get(6)?;
+            let author_str: String = row.get(7).unwrap_or_default();
+            let derived_str: String = row.get(8).unwrap_or_default();
 
             Ok(crate::core::Entry {
                 id: crate::core::EntryId(row.get(0)?),
@@ -152,6 +154,9 @@ impl Store {
                 created_at: chrono::DateTime::parse_from_rfc3339(&created_at)
                     .map(|dt| dt.with_timezone(&chrono::Utc))
                     .unwrap_or_else(|_| chrono::Utc::now()),
+                author: crate::core::Author::from_str(&author_str),
+                derived_from: serde_json::from_str(&derived_str).unwrap_or_default(),
+                confidence: row.get(9).unwrap_or(1.0),
             })
         })?;
 
@@ -165,15 +170,14 @@ mod tests {
     use crate::core::{Entry, EntryId, SourceType};
 
     fn sample_entry(id: &str, title: &str, content: &str) -> Entry {
-        Entry {
-            id: EntryId(id.into()),
-            source_url: format!("https://example.com/{id}"),
-            title: title.into(),
-            content: content.into(),
-            source_type: SourceType::Web,
-            tags: Vec::new(),
-            created_at: chrono::Utc::now(),
-        }
+        Entry::captured(
+            EntryId(id.into()),
+            format!("https://example.com/{id}"),
+            title.into(),
+            content.into(),
+            SourceType::Web,
+            Vec::new(),
+        )
     }
 
     #[test]
@@ -227,16 +231,14 @@ mod tests {
         use crate::core::{Entry, EntryId, SourceType};
 
         let store = Store::open_in_memory().unwrap();
-        store.insert(&Entry {
-            id: EntryId("a".into()), source_url: "x.com".into(), title: "A".into(),
-            content: "a".into(), source_type: SourceType::X, tags: vec!["ai".into(), "rust".into()],
-            created_at: chrono::Utc::now(),
-        }).unwrap();
-        store.insert(&Entry {
-            id: EntryId("b".into()), source_url: "y.com".into(), title: "B".into(),
-            content: "b".into(), source_type: SourceType::Web, tags: vec![],
-            created_at: chrono::Utc::now(),
-        }).unwrap();
+        store.insert(&Entry::captured(
+            EntryId("a".into()), "x.com".into(), "A".into(),
+            "a".into(), SourceType::X, vec!["ai".into(), "rust".into()],
+        )).unwrap();
+        store.insert(&Entry::captured(
+            EntryId("b".into()), "y.com".into(), "B".into(),
+            "b".into(), SourceType::Web, vec![],
+        )).unwrap();
 
         let stats = store.stats().unwrap();
         assert_eq!(stats.total, 2);

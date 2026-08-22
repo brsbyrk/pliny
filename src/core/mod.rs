@@ -5,4 +5,4 @@ mod traits;
 mod types;
 
 pub use traits::Extractor;
-pub use types::{Entry, EntryId, SourceType};
+pub use types::{Author, Connection, ConnectionKind, Entry, EntryId, SourceType};
