@@ -37,6 +37,7 @@ pub fn router(state: Arc<AppState>) -> Router {
         .route("/api/entry/:id/star", post(toggle_star))
         .route("/api/entry/:id/related", get(related_entries))
         .route("/api/entry/:id/connections", get(list_connections))
+        .route("/api/connections", post(create_connection))
         .route("/api/ingest/add-url", post(ingest))
         .route("/api/notes", post(create_note))
         .route("/api/stats", get(stats))
@@ -332,6 +333,35 @@ async fn list_connections(
         })
     }).collect();
     Ok(Json(serde_json::json!({"connections": items})))
+}
+
+#[derive(Deserialize)]
+struct ConnectionBody {
+    from: String,
+    to: String,
+    kind: String,
+    #[serde(default)]
+    note: String,
+}
+
+async fn create_connection(
+    State(state): State<Arc<AppState>>,
+    Json(body): Json<ConnectionBody>,
+) -> Result<Json<serde_json::Value>, StatusCode> {
+    let kind = crate::core::ConnectionKind::from_str(&body.kind)
+        .ok_or(StatusCode::BAD_REQUEST)?;
+    let conn = crate::core::Connection {
+        from: crate::core::EntryId(body.from),
+        to: crate::core::EntryId(body.to),
+        kind,
+        author: crate::core::Author::Human,
+        note: body.note,
+        confidence: 1.0,
+        created_at: chrono::Utc::now(),
+    };
+    state.store.add_connection(&conn)
+        .map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)?;
+    Ok(Json(serde_json::json!({"created": true})))
 }
 
 async fn random(

@@ -623,14 +623,35 @@ export default function App() {
                   <h4 className="text-xs font-medium text-muted-foreground mb-2">Related</h4>
                   <div className="flex flex-col gap-1.5">
                     {related.map(r => (
-                      <a
-                        key={r.id}
-                        href="#"
-                        onClick={(e) => { e.preventDefault(); openDetail(r); }}
-                        className="text-sm text-muted-foreground hover:text-foreground truncate transition-colors"
-                      >
-                        {r.title}
-                      </a>
+                      <div key={r.id} className="flex items-center gap-2 group">
+                        <a
+                          href="#"
+                          onClick={(e) => { e.preventDefault(); openDetail(r); }}
+                          className="text-sm text-muted-foreground hover:text-foreground truncate transition-colors flex-1"
+                        >
+                          {r.title}
+                        </a>
+                        <button
+                          onClick={async (e) => {
+                            e.preventDefault(); e.stopPropagation();
+                            const kind = prompt('Connect as (references / supports / contradicts):', 'references');
+                            if (!kind) return;
+                            try {
+                              await fetch(`${API}/api/connections`, {
+                                method: 'POST', headers: { 'Content-Type': 'application/json' },
+                                body: JSON.stringify({ from: detail.id, to: r.id, kind }),
+                              });
+                              const rr = await fetch(`${API}/api/entry/${detail.id}/connections`);
+                              if (rr.ok) setConnections((await rr.json()).connections || []);
+                              showToast('Connected');
+                            } catch { showToast('Error'); }
+                          }}
+                          className="text-muted-foreground/30 hover:text-primary transition-colors text-xs opacity-0 group-hover:opacity-100"
+                          title="Connect"
+                        >
+                          🔗
+                        </button>
+                      </div>
                     ))}
                   </div>
                 </div>
