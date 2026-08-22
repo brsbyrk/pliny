@@ -19,6 +19,27 @@ pub fn derive_key(password: &str, salt: &[u8]) -> Result<[u8; 32]> {
     Ok(key)
 }
 
+/// Domain-separation salt for the *auth* credential (distinct from encryption).
+const AUTH_DOMAIN: &[u8] = b"pliny-auth-v1";
+
+/// Derive the login credential from the password — NOT the encryption key.
+///
+/// This is what the client sends to the sync server for authentication. It is
+/// domain-separated from the encryption key, so a server that receives it can
+/// never derive the encryption key (Argon2id is one-way and the salts differ).
+pub fn derive_auth_key(password: &str) -> Result<[u8; 32]> {
+    let mut key = [0u8; 32];
+    Argon2::default()
+        .hash_password_into(password.as_bytes(), AUTH_DOMAIN, &mut key)
+        .map_err(|e| anyhow::anyhow!("auth key derivation failed: {e}"))?;
+    Ok(key)
+}
+
+/// Hex-encode bytes (used to transmit the auth key as a string).
+pub fn hex(bytes: &[u8]) -> String {
+    bytes.iter().map(|b| format!("{b:02x}")).collect()
+}
+
 /// Generate a random 16-byte salt. Not secret — stored server-side alongside the blob.
 pub fn generate_salt() -> [u8; 16] {
     let mut salt = [0u8; 16];

@@ -279,19 +279,25 @@ pub async fn note(config: &pliny::config::Config, content: &str, title: Option<&
     Ok(())
 }
 
-/// Configure the sync account (email + server URL, generates a salt).
-pub fn account_setup(
+/// Configure the sync account (email + server URL, generates a salt) and
+/// register it on the sync server.
+pub async fn account_setup(
     config: &pliny::config::Config,
     email: &str,
     server_url: &str,
+    password: &str,
 ) -> Result<()> {
     let cfg = pliny::backup::SyncConfig {
         server_url: server_url.trim_end_matches('/').to_string(),
         email: email.to_string(),
         salt: pliny::backup::crypto::generate_salt().to_vec(),
     };
+
+    // Register on the server first; only persist config on success.
+    pliny::backup::signup(&cfg, password).await?;
     pliny::backup::save_config(&config.data_dir, &cfg)?;
-    println!("Sync account configured: {email} → {}", cfg.server_url);
+
+    println!("Sync account registered: {email} → {}", cfg.server_url);
     println!("(password is never stored — you'll enter it at backup/restore time)");
     Ok(())
 }

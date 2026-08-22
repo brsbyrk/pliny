@@ -67,6 +67,9 @@ enum Command {
         email: String,
         /// Sync server URL (e.g. https://sync.pliny.app)
         server_url: String,
+        /// Password (used to derive auth + encryption keys, never stored)
+        #[arg(short, long, env = "PLINY_SYNC_PASSWORD")]
+        password: String,
     },
     /// Encrypt and upload a backup to the sync server
     Backup {
@@ -139,9 +142,9 @@ async fn main() -> anyhow::Result<()> {
                 println!("Embedding model already present.");
             }
         }
-        Command::Account { email, server_url } => {
+        Command::Account { email, server_url, password } => {
             let config = pliny::config::Config::from_env();
-            commands::account_setup(&config, &email, &server_url)?;
+            commands::account_setup(&config, &email, &server_url, &password).await?;
         }
         Command::Backup { password } => {
             let config = pliny::config::Config::from_env();
