@@ -7,7 +7,6 @@ use std::sync::Arc;
 use std::time::Duration;
 use tokio::sync::Mutex as TokioMutex;
 
-use super::IncomingMessage;
 use crate::store::Store;
 
 /// Telegram bot using long polling (no webhook needed).
@@ -51,7 +50,9 @@ struct TgEntity {
     #[serde(rename = "type")]
     kind: String,
     url: Option<String>,
+    #[allow(dead_code)]
     offset: i64,
+    #[allow(dead_code)]
     length: i64,
 }
 

@@ -18,7 +18,6 @@ pub trait MessageSource: Send + Sync {
 
 mod telegram;
 
-use anyhow::Result;
 use std::sync::Arc;
 use crate::store::Store;
 

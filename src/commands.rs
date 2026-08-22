@@ -1,6 +1,6 @@
 //! CLI command implementations.
 
-use anyhow::Result;
+use anyhow::{Context, Result};
 
 /// Load the embedder once if the model is available.
 fn load_embedder() -> Option<pliny::search::Embedder> {
@@ -276,5 +276,42 @@ pub async fn note(config: &pliny::config::Config, content: &str, title: Option<&
         entry.content.len()
     );
 
+    Ok(())
+}
+
+/// Configure the sync account (email + server URL, generates a salt).
+pub fn account_setup(
+    config: &pliny::config::Config,
+    email: &str,
+    server_url: &str,
+) -> Result<()> {
+    let cfg = pliny::backup::SyncConfig {
+        server_url: server_url.trim_end_matches('/').to_string(),
+        email: email.to_string(),
+        salt: pliny::backup::crypto::generate_salt().to_vec(),
+    };
+    pliny::backup::save_config(&config.data_dir, &cfg)?;
+    println!("Sync account configured: {email} → {}", cfg.server_url);
+    println!("(password is never stored — you'll enter it at backup/restore time)");
+    Ok(())
+}
+
+/// Encrypt and upload the local database.
+pub async fn backup(config: &pliny::config::Config, password: &str) -> Result<()> {
+    let sync = pliny::backup::load_config(&config.data_dir)?
+        .context("no sync account configured — run `pliny account` first")?;
+    let db_path = config.data_dir.join("pliny.db");
+    pliny::backup::backup(&sync, password, &db_path).await?;
+    println!("Backup uploaded to {}", sync.server_url);
+    Ok(())
+}
+
+/// Download, decrypt, and restore the latest backup.
+pub async fn restore(config: &pliny::config::Config, password: &str) -> Result<()> {
+    let sync = pliny::backup::load_config(&config.data_dir)?
+        .context("no sync account configured — run `pliny account` first")?;
+    let db_path = config.data_dir.join("pliny.db");
+    pliny::backup::restore(&sync, password, &db_path).await?;
+    println!("Restored latest backup from {}", sync.server_url);
     Ok(())
 }

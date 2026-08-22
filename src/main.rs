@@ -61,6 +61,25 @@ enum Command {
     Mcp,
     /// Download the embedding model (enables semantic search)
     Setup,
+    /// Configure the sync account (email + server URL)
+    Account {
+        /// Email address for the sync account
+        email: String,
+        /// Sync server URL (e.g. https://sync.pliny.app)
+        server_url: String,
+    },
+    /// Encrypt and upload a backup to the sync server
+    Backup {
+        /// Encryption password
+        #[arg(short, long, env = "PLINY_SYNC_PASSWORD")]
+        password: String,
+    },
+    /// Restore the latest backup from the sync server
+    Restore {
+        /// Encryption password
+        #[arg(short, long, env = "PLINY_SYNC_PASSWORD")]
+        password: String,
+    },
 }
 
 #[tokio::main]
@@ -119,6 +138,18 @@ async fn main() -> anyhow::Result<()> {
             } else {
                 println!("Embedding model already present.");
             }
+        }
+        Command::Account { email, server_url } => {
+            let config = pliny::config::Config::from_env();
+            commands::account_setup(&config, &email, &server_url)?;
+        }
+        Command::Backup { password } => {
+            let config = pliny::config::Config::from_env();
+            commands::backup(&config, &password).await?;
+        }
+        Command::Restore { password } => {
+            let config = pliny::config::Config::from_env();
+            commands::restore(&config, &password).await?;
         }
     }
 

@@ -15,6 +15,26 @@ pub struct SyncConfig {
     pub salt: Vec<u8>,
 }
 
+/// Load the sync config from `data_dir/sync.json`, if it exists.
+pub fn load_config(data_dir: &std::path::Path) -> Result<Option<SyncConfig>> {
+    let path = data_dir.join("sync.json");
+    if !path.exists() {
+        return Ok(None);
+    }
+    let raw = std::fs::read_to_string(&path).context("failed to read sync config")?;
+    let cfg: SyncConfig = serde_json::from_str(&raw).context("invalid sync config")?;
+    Ok(Some(cfg))
+}
+
+/// Save the sync config to `data_dir/sync.json`.
+pub fn save_config(data_dir: &std::path::Path, cfg: &SyncConfig) -> Result<()> {
+    std::fs::create_dir_all(data_dir).context("failed to create data dir")?;
+    let path = data_dir.join("sync.json");
+    let raw = serde_json::to_string_pretty(cfg).context("failed to serialize sync config")?;
+    std::fs::write(&path, raw).context("failed to write sync config")?;
+    Ok(())
+}
+
 /// Create a backup: derive key, encrypt the DB file, upload it.
 pub async fn backup(
     sync: &SyncConfig,
