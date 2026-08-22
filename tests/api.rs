@@ -25,7 +25,11 @@ async fn req_json(app: &axum::Router, method: &str, uri: &str, body: Option<Stri
 
 fn make_app() -> axum::Router {
     let store = std::sync::Arc::new(Store::open_in_memory().unwrap());
-    let state = std::sync::Arc::new(pliny::server::AppState { store, embedder: None });
+    let state = std::sync::Arc::new(pliny::server::AppState {
+        store,
+        embedder: None,
+        data_dir: std::env::temp_dir(),
+    });
     pliny::server::router(state)
 }
 

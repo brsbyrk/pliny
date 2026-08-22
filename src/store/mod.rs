@@ -94,6 +94,18 @@ impl Store {
         Ok(changes > 0)
     }
 
+    /// Write a consistent snapshot of the database to `dest` (safe while the
+    /// DB is open for writes — unlike reading the raw file in WAL mode).
+    pub fn backup_snapshot(&self, dest: &std::path::Path) -> Result<()> {
+        let conn = self.conn();
+        // VACUUM INTO produces a fully-checkpointed, transactionally-consistent copy.
+        conn.execute(
+            "VACUUM INTO ?1",
+            rusqlite::params![dest.to_string_lossy().as_ref()],
+        )?;
+        Ok(())
+    }
+
     /// Toggle starred status. Returns new state (true = starred).
     pub fn toggle_star(&self, id: &str) -> Result<bool> {
         let conn = self.conn();

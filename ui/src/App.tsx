@@ -5,7 +5,7 @@ import { Card, CardContent } from '@/components/ui/card';
 import { Badge } from '@/components/ui/badge';
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from '@/components/ui/dialog';
 import { Skeleton } from '@/components/ui/skeleton';
-import { Search, Plus, Sun, Moon, X, ExternalLink } from 'lucide-react';
+import { Search, Plus, Sun, Moon, X, ExternalLink, Cloud } from 'lucide-react';
 
 interface Entry {
   id: string;
@@ -72,6 +72,12 @@ export default function App() {
   const [noteText, setNoteText] = useState('');
   const [noteTitle, setNoteTitle] = useState('');
   const [savingNote, setSavingNote] = useState(false);
+  const [syncOpen, setSyncOpen] = useState(false);
+  const [syncConfigured, setSyncConfigured] = useState(false);
+  const [syncEmail, setSyncEmail] = useState('');
+  const [syncServerUrl, setSyncServerUrl] = useState('');
+  const [syncPassword, setSyncPassword] = useState('');
+  const [syncing, setSyncing] = useState(false);
   const [toast, setToast] = useState<string | null>(null);
   const [theme, setTheme] = useState<Theme>(() => {
     if (typeof window === 'undefined') return 'dark';
@@ -222,6 +228,46 @@ export default function App() {
     finally { setSavingNote(false); }
   };
 
+  const openSync = async () => {
+    setSyncOpen(true);
+    try {
+      const r = await fetch(`${API}/api/sync/status`);
+      if (r.ok) {
+        const d = await r.json();
+        setSyncConfigured(!!d.configured);
+      }
+    } catch { /* */ }
+  };
+
+  const doSyncAccount = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!syncEmail.trim() || !syncPassword.trim()) return;
+    setSyncing(true);
+    try {
+      const r = await fetch(`${API}/api/sync/account`, {
+        method: 'POST', headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ email: syncEmail.trim(), server_url: syncServerUrl.trim(), password: syncPassword }),
+      });
+      if (r.ok) { setSyncConfigured(true); setSyncPassword(''); showToast('✓ Sync account connected'); }
+      else showToast('Sync account failed');
+    } catch { showToast('Error'); }
+    finally { setSyncing(false); }
+  };
+
+  const doSync = async (action: 'backup' | 'restore') => {
+    if (!syncPassword.trim()) { showToast('Enter your password'); return; }
+    setSyncing(true);
+    try {
+      const r = await fetch(`${API}/api/sync/${action}`, {
+        method: 'POST', headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ password: syncPassword }),
+      });
+      if (r.ok) { showToast(action === 'backup' ? '✓ Backed up' : '✓ Restored'); setSyncPassword(''); fetchEntries(query, page); fetchStats(); }
+      else showToast(`${action} failed`);
+    } catch { showToast('Error'); }
+    finally { setSyncing(false); }
+  };
+
   const openDetail = async (entry: Entry) => {
     setDetail(entry); setDetailContent(null); setRelated(null); setConnections([]);
     try {
@@ -300,6 +346,9 @@ export default function App() {
           </Button>
           <Button variant="outline" size="sm" onClick={() => { setNoteOpen(!noteOpen); setCaptureOpen(false); }}>
             {noteOpen ? <X className="h-3.5 w-3.5" /> : 'Note'}
+          </Button>
+          <Button variant="ghost" size="icon" onClick={openSync} title="Backup & sync">
+            <Cloud className="h-4 w-4" />
           </Button>
           <Button
             variant="ghost" size="icon"
@@ -658,6 +707,47 @@ export default function App() {
               )}
             </>
           )}
+        </DialogContent>
+      </Dialog>
+
+      {/* Sync / backup dialog */}
+      <Dialog open={syncOpen} onOpenChange={(open) => { if (!open) setSyncOpen(false); }}>
+        <DialogContent className="max-w-sm">
+          <DialogHeader>
+            <DialogTitle>Backup &amp; sync</DialogTitle>
+          </DialogHeader>
+          <div className="space-y-3">
+            {!syncConfigured ? (
+              <form onSubmit={doSyncAccount} className="flex flex-col gap-2">
+                <p className="text-xs text-muted-foreground">
+                  Connect to a Pliny sync server to back up your knowledge with
+                  zero-knowledge encryption (your data is encrypted before it leaves
+                  this device).
+                </p>
+                <Input type="email" value={syncEmail} onChange={e => setSyncEmail(e.target.value)} placeholder="Email" autoFocus />
+                <Input type="url" value={syncServerUrl} onChange={e => setSyncServerUrl(e.target.value)} placeholder="https://sync.pliny.app" />
+                <Input type="password" value={syncPassword} onChange={e => setSyncPassword(e.target.value)} placeholder="Password (never stored)" />
+                <Button type="submit" disabled={syncing} size="sm" className="self-end">
+                  {syncing ? 'Connecting...' : 'Connect'}
+                </Button>
+              </form>
+            ) : (
+              <div className="flex flex-col gap-2">
+                <p className="text-xs text-muted-foreground">
+                  Sync account connected. Enter your password to back up or restore.
+                </p>
+                <Input type="password" value={syncPassword} onChange={e => setSyncPassword(e.target.value)} placeholder="Password" />
+                <div className="flex gap-2 justify-end">
+                  <Button variant="outline" size="sm" disabled={syncing} onClick={() => doSync('backup')}>
+                    {syncing ? 'Working...' : 'Backup now'}
+                  </Button>
+                  <Button variant="outline" size="sm" disabled={syncing} onClick={() => doSync('restore')}>
+                    Restore
+                  </Button>
+                </div>
+              </div>
+            )}
+          </div>
         </DialogContent>
       </Dialog>
 

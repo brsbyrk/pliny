@@ -25,6 +25,7 @@ struct Assets;
 pub struct AppState {
     pub store: Arc<Store>,
     pub embedder: Option<crate::search::Embedder>,
+    pub data_dir: std::path::PathBuf,
 }
 
 /// Build the Axum router.
@@ -45,6 +46,11 @@ pub fn router(state: Arc<AppState>) -> Router {
         .route("/api/collection/:id/add", post(add_to_collection))
         .route("/api/random", get(random))
         .route("/api/on-this-day", get(on_this_day))
+        // Sync (zero-knowledge backup)
+        .route("/api/sync/status", get(sync_status))
+        .route("/api/sync/account", post(sync_account))
+        .route("/api/sync/backup", post(sync_backup))
+        .route("/api/sync/restore", post(sync_restore))
         // Serve embedded frontend (SPA fallback)
         .route("/", get(serve_index))
         .fallback(serve_frontend)
@@ -76,7 +82,7 @@ pub async fn serve(config: &Config) -> Result<()> {
         tracing::info!("Embeddings enabled (384-dim)");
     }
 
-    let state = Arc::new(AppState { store: store.clone(), embedder });
+    let state = Arc::new(AppState { store: store.clone(), embedder, data_dir: config.data_dir.clone() });
 
     // Start Telegram bot if token is set
     crate::message_source::start_bots(state.store.clone());
@@ -529,4 +535,88 @@ fn serve_asset(path: &str) -> Response {
             }
         }
     }
+}
+
+// ── Sync (zero-knowledge backup) handlers ────────────────────────
+
+#[derive(Deserialize)]
+struct SyncAccountBody {
+    email: String,
+    server_url: String,
+    password: String,
+}
+
+#[derive(Deserialize)]
+struct SyncPasswordBody {
+    password: String,
+}
+
+/// Report whether a sync account is configured.
+async fn sync_status(
+    State(state): State<Arc<AppState>>,
+) -> Json<serde_json::Value> {
+    let configured = crate::backup::load_config(&state.data_dir)
+        .map(|c| c.is_some())
+        .unwrap_or(false);
+    Json(serde_json::json!({ "configured": configured }))
+}
+
+/// Configure + register the sync account.
+async fn sync_account(
+    State(state): State<Arc<AppState>>,
+    Json(body): Json<SyncAccountBody>,
+) -> Result<Json<serde_json::Value>, StatusCode> {
+    if body.password.len() < 8 {
+        return Err(StatusCode::BAD_REQUEST);
+    }
+    let cfg = crate::backup::SyncConfig {
+        server_url: body.server_url.trim_end_matches('/').to_string(),
+        email: body.email.trim().to_lowercase(),
+        salt: crate::backup::crypto::generate_salt().to_vec(),
+    };
+    crate::backup::signup(&cfg, &body.password)
+        .await
+        .map_err(|_| StatusCode::BAD_GATEWAY)?;
+    crate::backup::save_config(&state.data_dir, &cfg)
+        .map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)?;
+    Ok(Json(serde_json::json!({ "configured": true })))
+}
+
+/// Create a backup: consistent snapshot → encrypt → upload.
+async fn sync_backup(
+    State(state): State<Arc<AppState>>,
+    Json(body): Json<SyncPasswordBody>,
+) -> Result<Json<serde_json::Value>, StatusCode> {
+    let sync = crate::backup::load_config(&state.data_dir)
+        .map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)?
+        .ok_or(StatusCode::PRECONDITION_FAILED)?;
+
+    // Consistent snapshot (safe while the DB is open).
+    let snapshot = state.data_dir.join("backup-snapshot.tmp");
+    state
+        .store
+        .backup_snapshot(&snapshot)
+        .map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)?;
+
+    let result = crate::backup::backup(&sync, &body.password, &snapshot).await;
+    std::fs::remove_file(&snapshot).ok();
+
+    result.map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)?;
+    Ok(Json(serde_json::json!({ "backed_up": true })))
+}
+
+/// Restore the latest backup: download → decrypt → write to the DB path.
+async fn sync_restore(
+    State(state): State<Arc<AppState>>,
+    Json(body): Json<SyncPasswordBody>,
+) -> Result<Json<serde_json::Value>, StatusCode> {
+    let sync = crate::backup::load_config(&state.data_dir)
+        .map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)?
+        .ok_or(StatusCode::PRECONDITION_FAILED)?;
+
+    let db_path = state.data_dir.join("pliny.db");
+    crate::backup::restore(&sync, &body.password, &db_path)
+        .await
+        .map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)?;
+    Ok(Json(serde_json::json!({ "restored": true })))
 }
