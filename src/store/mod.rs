@@ -77,6 +77,23 @@ impl Store {
             .map_err(Into::into)
     }
 
+    /// Delete an entry by ID. Returns true if it existed.
+    pub fn delete(&self, id: &str) -> Result<bool> {
+        let conn = self.conn();
+        let changes = conn.execute("DELETE FROM entries WHERE id = ?1", rusqlite::params![id])?;
+        Ok(changes > 0)
+    }
+
+    /// Update an entry's title and content. Returns true if it existed.
+    pub fn update(&self, id: &str, title: &str, content: &str) -> Result<bool> {
+        let conn = self.conn();
+        let changes = conn.execute(
+            "UPDATE entries SET title = ?2, content = ?3, modified_at = datetime('now') WHERE id = ?1",
+            rusqlite::params![id, title, content],
+        )?;
+        Ok(changes > 0)
+    }
+
     /// Toggle starred status. Returns new state (true = starred).
     pub fn toggle_star(&self, id: &str) -> Result<bool> {
         let conn = self.conn();

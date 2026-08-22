@@ -33,7 +33,7 @@ pub fn router(state: Arc<AppState>) -> Router {
         // API
         .route("/api/health", get(health))
         .route("/api/entries", get(search))
-        .route("/api/entry/:id", get(get_entry))
+        .route("/api/entry/:id", get(get_entry).delete(delete_entry).patch(update_entry))
         .route("/api/entry/:id/star", post(toggle_star))
         .route("/api/entry/:id/related", get(related_entries))
         .route("/api/entry/:id/connections", get(list_connections))
@@ -269,6 +269,41 @@ async fn get_entry(
         }))),
         None => Ok(Json(serde_json::json!({"error": "not_found"}))),
     }
+}
+
+#[derive(Deserialize)]
+struct UpdateBody {
+    #[serde(default)]
+    title: Option<String>,
+    #[serde(default)]
+    content: Option<String>,
+}
+
+async fn delete_entry(
+    State(state): State<Arc<AppState>>,
+    axum::extract::Path(id): axum::extract::Path<String>,
+) -> Result<Json<serde_json::Value>, StatusCode> {
+    let deleted = state.store.delete(&id)
+        .map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)?;
+    Ok(Json(serde_json::json!({"deleted": deleted})))
+}
+
+async fn update_entry(
+    State(state): State<Arc<AppState>>,
+    axum::extract::Path(id): axum::extract::Path<String>,
+    Json(body): Json<UpdateBody>,
+) -> Result<Json<serde_json::Value>, StatusCode> {
+    // Fetch current entry, apply partial update
+    let current = state.store.get_entry(&id)
+        .map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)?
+        .ok_or(StatusCode::NOT_FOUND)?;
+
+    let title = body.title.unwrap_or(current.title);
+    let content = body.content.unwrap_or(current.content);
+
+    let updated = state.store.update(&id, &title, &content)
+        .map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)?;
+    Ok(Json(serde_json::json!({"updated": updated})))
 }
 
 async fn toggle_star(

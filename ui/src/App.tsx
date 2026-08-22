@@ -60,6 +60,9 @@ export default function App() {
   const [detailContent, setDetailContent] = useState<string | null>(null);
   const [related, setRelated] = useState<Entry[] | null>(null);
   const [connections, setConnections] = useState<Connection[]>([]);
+  const [editing, setEditing] = useState(false);
+  const [editTitle, setEditTitle] = useState('');
+  const [editContent, setEditContent] = useState('');
   const [sourceFilter, setSourceFilter] = useState<SourceFilter>('all');
   const [captureOpen, setCaptureOpen] = useState(false);
   const [captureUrl, setCaptureUrl] = useState('');
@@ -511,6 +514,24 @@ export default function App() {
               <DialogHeader>
                 <DialogTitle className="pr-6">{detail.title}</DialogTitle>
               </DialogHeader>
+              <div className="flex gap-2 mb-3 -mt-1">
+                <Button variant="ghost" size="sm" className="text-xs h-7 px-2"
+                  onClick={() => { setEditing(true); setEditTitle(detail.title); setEditContent(detailContent || ''); }}>
+                  ✏️ Edit
+                </Button>
+                <Button variant="ghost" size="sm" className="text-xs h-7 px-2 text-red-500 hover:text-red-500"
+                  onClick={async () => {
+                    if (!confirm(`Delete "${detail.title}"?`)) return;
+                    try {
+                      await fetch(`${API}/api/entry/${detail.id}`, { method: 'DELETE' });
+                      setDetail(null); setDetailContent(null); setRelated(null); setConnections([]);
+                      fetchEntries(query, page); fetchStats();
+                      showToast('Deleted');
+                    } catch { showToast('Error'); }
+                  }}>
+                  🗑 Delete
+                </Button>
+              </div>
               <div className="space-y-3">
                 <div className="flex gap-2 items-center text-xs text-muted-foreground">
                   <Badge variant="outline" className="text-[10px]">
@@ -537,7 +558,34 @@ export default function App() {
                   </a>
                 </div>
                 <div className="text-sm leading-relaxed text-foreground/80 whitespace-pre-wrap break-words">
-                  {detailContent !== null
+                  {editing ? (
+                    <div className="flex flex-col gap-2">
+                      <Input value={editTitle} onChange={e => setEditTitle(e.target.value)} placeholder="Title" />
+                      <textarea
+                        value={editContent}
+                        onChange={e => setEditContent(e.target.value)}
+                        className="w-full min-h-[200px] bg-transparent border border-input rounded-md p-2 text-sm font-mono"
+                        placeholder="Content"
+                      />
+                      <div className="flex gap-2 justify-end">
+                        <Button variant="ghost" size="sm" className="text-xs" onClick={() => setEditing(false)}>Cancel</Button>
+                        <Button size="sm" className="text-xs" onClick={async () => {
+                          try {
+                            await fetch(`${API}/api/entry/${detail.id}`, {
+                              method: 'PATCH',
+                              headers: { 'Content-Type': 'application/json' },
+                              body: JSON.stringify({ title: editTitle, content: editContent }),
+                            });
+                            setEditing(false);
+                            setDetailContent(editContent);
+                            setDetail(prev => prev ? { ...prev, title: editTitle } : prev);
+                            fetchEntries(query, page);
+                            showToast('Saved');
+                          } catch { showToast('Error'); }
+                        }}>Save</Button>
+                      </div>
+                    </div>
+                  ) : detailContent !== null
                     ? detailContent
                     : (
                       <div className="flex items-center gap-2 opacity-40">
