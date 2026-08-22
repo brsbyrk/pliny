@@ -57,6 +57,8 @@ enum Command {
         #[arg(short, long)]
         output: Option<String>,
     },
+    /// Start the MCP server (stdio) for AI agents
+    Mcp,
 }
 
 #[tokio::main]
@@ -102,6 +104,10 @@ async fn main() -> anyhow::Result<()> {
         Command::Export { starred, collection, output } => {
             let config = pliny::config::Config::from_env();
             commands::export_entries(&config, starred, collection.as_deref(), output.as_deref()).await?;
+        }
+        Command::Mcp => {
+            let config = pliny::config::Config::from_env();
+            pliny::mcp::run(&config)?;
         }
     }
 
