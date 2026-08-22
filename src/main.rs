@@ -59,6 +59,8 @@ enum Command {
     },
     /// Start the MCP server (stdio) for AI agents
     Mcp,
+    /// Download the embedding model (enables semantic search)
+    Setup,
 }
 
 #[tokio::main]
@@ -108,6 +110,15 @@ async fn main() -> anyhow::Result<()> {
         Command::Mcp => {
             let config = pliny::config::Config::from_env();
             pliny::mcp::run(&config)?;
+        }
+        Command::Setup => {
+            let config = pliny::config::Config::from_env();
+            let downloaded = pliny::setup::ensure_model(&config).await?;
+            if downloaded {
+                println!("Embedding model downloaded. Semantic search enabled.");
+            } else {
+                println!("Embedding model already present.");
+            }
         }
     }
 

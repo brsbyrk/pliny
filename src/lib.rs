@@ -11,4 +11,5 @@ pub mod mcp;
 pub mod message_source;
 pub mod search;
 pub mod server;
+pub mod setup;
 pub mod store;

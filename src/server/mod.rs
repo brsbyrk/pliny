@@ -58,14 +58,19 @@ pub async fn serve(config: &Config) -> Result<()> {
     let count = store.count().unwrap_or(0);
     tracing::info!("Database: {} entries", count);
 
-    // Try loading embedding model
-    let embedder = crate::config::model_dir().and_then(|d| {
-        if crate::search::Embedder::is_available(&d) {
-            crate::search::Embedder::load(&d).ok()
-        } else {
-            None
+    // Try loading embedding model; auto-download if missing (first run).
+    let embedder = if crate::search::Embedder::is_available(&config.model_dir) {
+        crate::search::Embedder::load(&config.model_dir).ok()
+    } else {
+        tracing::info!("Embedding model not found — downloading (~86 MB, one-time)...");
+        match crate::setup::ensure_model(config).await {
+            Ok(_) => crate::search::Embedder::load(&config.model_dir).ok(),
+            Err(e) => {
+                tracing::warn!("Model download failed ({e}); falling back to keyword search. Run `pliny setup` to retry.");
+                None
+            }
         }
-    });
+    };
 
     if embedder.is_some() {
         tracing::info!("Embeddings enabled (384-dim)");
