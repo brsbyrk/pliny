@@ -1,0 +1,68 @@
+//! Zero-knowledge backup — encrypt the local DB and sync it to the Pliny
+//! sync server (closed-source, hosted). The server stores only ciphertext.
+
+pub mod crypto;
+
+use anyhow::{bail, Context, Result};
+use serde::{Deserialize, Serialize};
+
+/// The account's sync-server credentials (stored locally, plaintext password never persisted).
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct SyncConfig {
+    pub server_url: String,
+    pub email: String,
+    /// Argon2 salt for key derivation (not secret).
+    pub salt: Vec<u8>,
+}
+
+/// Create a backup: derive key, encrypt the DB file, upload it.
+pub async fn backup(
+    sync: &SyncConfig,
+    password: &str,
+    db_path: &std::path::Path,
+) -> Result<()> {
+    let plaintext = std::fs::read(db_path).context("failed to read database")?;
+
+    let key = crypto::derive_key(password, &sync.salt)?;
+    let ciphertext = crypto::encrypt(&key, &plaintext)?;
+
+    let client = reqwest::Client::new();
+    let resp = client
+        .post(format!("{}/api/backup", sync.server_url))
+        .bearer_auth(&sync.email) // placeholder; real auth is a session token
+        .body(ciphertext)
+        .send()
+        .await
+        .context("failed to reach sync server")?;
+
+    if !resp.status().is_success() {
+        bail!("backup upload failed: {}", resp.status());
+    }
+    Ok(())
+}
+
+/// Restore the latest backup: download, decrypt, write to db_path.
+pub async fn restore(
+    sync: &SyncConfig,
+    password: &str,
+    db_path: &std::path::Path,
+) -> Result<()> {
+    let client = reqwest::Client::new();
+    let resp = client
+        .get(format!("{}/api/backup/latest", sync.server_url))
+        .bearer_auth(&sync.email)
+        .send()
+        .await
+        .context("failed to reach sync server")?;
+
+    if !resp.status().is_success() {
+        bail!("backup download failed: {}", resp.status());
+    }
+
+    let ciphertext = resp.bytes().await.context("failed to read response")?;
+    let key = crypto::derive_key(password, &sync.salt)?;
+    let plaintext = crypto::decrypt(&key, &ciphertext)?;
+
+    std::fs::write(db_path, plaintext).context("failed to write restored database")?;
+    Ok(())
+}

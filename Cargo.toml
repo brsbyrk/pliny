@@ -59,6 +59,11 @@ regex = "1"
 rust-embed = "8"
 dirs = "6"
 
+# ── Encryption (zero-knowledge backup) ──
+argon2 = "0.5"
+aes-gcm = "0.10"
+rand = "0.8"
+
 [profile.release]
 opt-level = 3
 lto = true
