@@ -36,6 +36,7 @@ pub fn router(state: Arc<AppState>) -> Router {
         .route("/api/entry/:id", get(get_entry))
         .route("/api/entry/:id/star", post(toggle_star))
         .route("/api/entry/:id/related", get(related_entries))
+        .route("/api/entry/:id/connections", get(list_connections))
         .route("/api/ingest/add-url", post(ingest))
         .route("/api/notes", post(create_note))
         .route("/api/stats", get(stats))
@@ -262,6 +263,9 @@ async fn get_entry(
             "content": e.content,
             "tags": e.tags,
             "created_at": e.created_at.to_rfc3339(),
+            "author": e.author.as_str(),
+            "derived_from": e.derived_from,
+            "confidence": e.confidence,
         }))),
         None => Ok(Json(serde_json::json!({"error": "not_found"}))),
     }
@@ -274,6 +278,25 @@ async fn toggle_star(
     let starred = state.store.toggle_star(&id)
         .map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)?;
     Ok(Json(serde_json::json!({"starred": starred})))
+}
+
+async fn list_connections(
+    State(state): State<Arc<AppState>>,
+    axum::extract::Path(id): axum::extract::Path<String>,
+) -> Result<Json<serde_json::Value>, StatusCode> {
+    let conns = state.store.list_connections(&id)
+        .map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)?;
+    let items: Vec<_> = conns.into_iter().map(|c| {
+        serde_json::json!({
+            "from": c.from.to_string(),
+            "to": c.to.to_string(),
+            "kind": c.kind.as_str(),
+            "author": c.author.as_str(),
+            "note": c.note,
+            "confidence": c.confidence,
+        })
+    }).collect();
+    Ok(Json(serde_json::json!({"connections": items})))
 }
 
 async fn random(

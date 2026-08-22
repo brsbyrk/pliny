@@ -2,6 +2,32 @@
 
 use anyhow::Result;
 
+/// Load the embedder once if the model is available.
+fn load_embedder() -> Option<pliny::search::Embedder> {
+    pliny::config::model_dir().and_then(|d| {
+        if pliny::search::Embedder::is_available(&d) {
+            pliny::search::Embedder::load(&d).ok()
+        } else {
+            None
+        }
+    })
+}
+
+/// Insert an entry, embedding it first if the model is available.
+fn insert_with_embedding(
+    store: &pliny::store::Store,
+    embedder: &Option<pliny::search::Embedder>,
+    entry: &pliny::core::Entry,
+) -> Result<bool> {
+    if let Some(embedder) = embedder {
+        let text = pliny::search::Embedder::embed_entry(&entry.title, &entry.content);
+        if let Ok(emb) = embedder.embed(&text) {
+            return store.insert_with_embedding(entry, &emb).map_err(Into::into);
+        }
+    }
+    store.insert(entry).map_err(Into::into)
+}
+
 /// Ingest a single URL into the knowledge base.
 pub async fn ingest(config: &pliny::config::Config, url: &str) -> Result<()> {
     let client = reqwest::Client::builder()
@@ -20,8 +46,9 @@ pub async fn ingest(config: &pliny::config::Config, url: &str) -> Result<()> {
 
     let db_path = config.data_dir.join("pliny.db");
     let store = pliny::store::Store::open(&db_path)?;
+    let embedder = load_embedder();
 
-    let inserted = store.insert(&entry)?;
+    let inserted = insert_with_embedding(&store, &embedder, &entry)?;
     tracing::info!(
         "{}: {} [{}] ({} chars)",
         if inserted { "Ingested" } else { "Already saved" },
@@ -239,8 +266,9 @@ pub async fn note(config: &pliny::config::Config, content: &str, title: Option<&
 
     let db_path = config.data_dir.join("pliny.db");
     let store = pliny::store::Store::open(&db_path)?;
+    let embedder = load_embedder();
 
-    let inserted = store.insert(&entry)?;
+    let inserted = insert_with_embedding(&store, &embedder, &entry)?;
     println!(
         "{} note: {} ({} chars)",
         if inserted { "Saved" } else { "Already exists" },

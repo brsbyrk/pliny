@@ -16,6 +16,18 @@ interface Entry {
   snippet: string;
   tags?: string[];
   starred: boolean;
+  author?: string;
+  derived_from?: string[];
+  confidence?: number;
+}
+
+interface Connection {
+  from: string;
+  to: string;
+  kind: string;
+  author: string;
+  note: string;
+  confidence: number;
 }
 
 interface Stats { total_entries: number; }
@@ -47,6 +59,7 @@ export default function App() {
   const [detail, setDetail] = useState<Entry | null>(null);
   const [detailContent, setDetailContent] = useState<string | null>(null);
   const [related, setRelated] = useState<Entry[] | null>(null);
+  const [connections, setConnections] = useState<Connection[]>([]);
   const [sourceFilter, setSourceFilter] = useState<SourceFilter>('all');
   const [captureOpen, setCaptureOpen] = useState(false);
   const [captureUrl, setCaptureUrl] = useState('');
@@ -207,16 +220,26 @@ export default function App() {
   };
 
   const openDetail = async (entry: Entry) => {
-    setDetail(entry); setDetailContent(null); setRelated(null);
+    setDetail(entry); setDetailContent(null); setRelated(null); setConnections([]);
     try {
       const r = await fetch(`${API}/api/entry/${entry.id}`);
       if (r.ok) {
         const d = await r.json();
         setDetailContent(d.content && d.content.length > 0 ? d.content : entry.snippet);
+        // Update detail with provenance if present
+        if (d.author) setDetail(prev => prev ? { ...prev, author: d.author, confidence: d.confidence, derived_from: d.derived_from } : prev);
       } else {
         setDetailContent(entry.snippet);
       }
     } catch { setDetailContent(entry.snippet); }
+    // Fetch connections
+    try {
+      const r = await fetch(`${API}/api/entry/${entry.id}/connections`);
+      if (r.ok) {
+        const d = await r.json();
+        if (d.connections) setConnections(d.connections);
+      }
+    } catch { /* */ }
     // Fetch related entries
     try {
       const r = await fetch(`${API}/api/entry/${entry.id}/related`);
@@ -493,6 +516,16 @@ export default function App() {
                   <Badge variant="outline" className="text-[10px]">
                     {SRC_LABELS[detail.source_type] || detail.source_type}
                   </Badge>
+                  {detail.author && detail.author.startsWith('agent:') && (
+                    <Badge variant="secondary" className="text-[10px] bg-purple-500/15 text-purple-500">
+                      AI · {detail.author.slice(6)}
+                    </Badge>
+                  )}
+                  {detail.confidence !== undefined && detail.confidence < 1.0 && (
+                    <span title="AI confidence" className="text-[10px] text-muted-foreground/70">
+                      {Math.round(detail.confidence * 100)}% conf
+                    </span>
+                  )}
                   <span>{timeAgo(detail.created_at)}</span>
                   <a
                     href={detail.source_url}
@@ -514,6 +547,29 @@ export default function App() {
                     )}
                 </div>
               </div>
+              {connections.length > 0 && (
+                <div className="mt-4 pt-4 border-t">
+                  <h4 className="text-xs font-medium text-muted-foreground mb-2">Connections</h4>
+                  <div className="flex flex-col gap-1.5">
+                    {connections.map((c, i) => {
+                      const other = c.from === detail.id ? c.to : c.from;
+                      const kindLabel: Record<string, string> = {
+                        supports: 'supports', contradicts: 'contradicts',
+                        references: 'references', derived_from: 'derived from',
+                      };
+                      return (
+                        <div key={i} className="flex items-center gap-2 text-xs text-muted-foreground">
+                          <span className="text-primary/70">{kindLabel[c.kind] || c.kind}</span>
+                          <a href="#" onClick={(e) => { e.preventDefault(); openDetail({ id: other, title: other, source_url: '', source_type: 'note', created_at: '', snippet: '', starred: false }); }} className="hover:text-foreground truncate">
+                            {other}
+                          </a>
+                          {c.note && <span className="text-muted-foreground/50 truncate">— {c.note}</span>}
+                        </div>
+                      );
+                    })}
+                  </div>
+                </div>
+              )}
               {related && related.length > 0 && (
                 <div className="mt-4 pt-4 border-t">
                   <h4 className="text-xs font-medium text-muted-foreground mb-2">Related</h4>
