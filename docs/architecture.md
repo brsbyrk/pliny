@@ -112,14 +112,19 @@ guarantee assumes the auth key is not observable in transit.
 ## Billing (planned)
 
 The sync server has a `subscription` field on accounts, gated to `active` or
-`inactive`. Billing is pluggable and currently unimplemented, because **Stripe
-does not support Turkey**. The intended path is a **Merchant of Record**
-(Paddle or Lemon Squeezy), which handles global sales tax and supports sellers
-in unsupported-Stripe markets:
+`inactive`. Billing is pluggable and currently unimplemented. The settled plan:
 
-- A MoR checkout link issues the subscription.
-- A webhook notifies the sync server to flip `subscription` to `active`.
-- The backup endpoints enforce the subscription on upload.
+- **Paddle** as Merchant of Record — handles global sales tax, supports sellers
+  in Turkey. (Lemon Squeezy is excluded: Stripe-owned and migrating to Stripe
+  Managed Payments, which does not support Turkey.)
+- **Turkish şahıs şirketi** (sole proprietorship) receives the payouts. No US
+  entity required.
+- **Annual billing** recommended: Paddle's 5% + $0.50 flat fee makes sub-$10
+  monthly tiers uneconomical (~17.5% effective at $4/mo).
+
+Flow: a Paddle checkout issues the subscription → a webhook notifies the sync
+server to flip `subscription` to `active` → the backup endpoints enforce the
+subscription on upload.
 
 ## Repositories
 

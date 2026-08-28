@@ -132,15 +132,27 @@ fly ssh console -a pliny-cloud -C "sqlite3 /data/pliny-cloud.db 'select * from w
 
 ## 5. (Later) Turn on billing
 
-When you're ready to charge for sync, wire up a Merchant of Record (Paddle or
-Lemon Squeezy — Stripe does not support Turkey):
+**Settled plan:** Paddle (Merchant of Record) + a Turkish **şahıs şirketi**
+(sole proprietorship) to receive payouts. No US company, no Stripe Atlas.
 
-1. Create a product/subscription in the MoR dashboard.
-2. Point its webhook at `https://sync.pliny.io/api/billing/webhook`.
-3. In the webhook handler, flip the account's `subscription` field to `active`.
+Why Paddle over Lemon Squeezy: Lemon Squeezy is Stripe-owned and migrating to
+Stripe Managed Payments, which explicitly **excludes Turkey**. Paddle supports
+sellers worldwide except sanctioned countries.
+
+Pricing note: Paddle's 5% + $0.50 flat fee punishes sub-$10 *monthly* tiers
+(~17.5% effective at $4/mo). Prefer a **single annual tier (~$48–96/yr)** so the
+flat fee is negligible.
+
+Steps when ready:
+
+1. Sign up for Paddle; verify identity (individual / sole proprietorship works).
+2. Create the subscription product (annual).
+3. Point Paddle's webhook at `https://sync.pliny.io/api/billing/webhook`.
+4. In the webhook handler, flip the account's `subscription` field to `active`.
+5. Set payout to Payoneer or your Turkish bank.
 
 The `subscription` column and gating hooks already exist in `pliny-cloud`; only
-the webhook endpoint needs implementing when the MoR account exists.
+the webhook endpoint needs implementing when the Paddle account exists.
 
 ---
 
