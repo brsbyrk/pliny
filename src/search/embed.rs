@@ -1,7 +1,7 @@
 //! Embedding inference via ONNX Runtime (all-MiniLM-L6-v2).
 //!
 //! Requires model files at `PLINY_MODEL_DIR/all-MiniLM-L6-v2/`.
-//! Run `python scripts/setup-model.py` to download and export the model.
+//! Run `pliny setup` to download them.
 
 use anyhow::{anyhow, Result};
 use std::path::Path;
@@ -24,7 +24,7 @@ impl Embedder {
 
         if !model_path.exists() {
             return Err(anyhow!(
-                "ONNX model not found at {}. Run: python scripts/setup-model.py",
+                "ONNX model not found at {}. Run: pliny setup",
                 model_path.display()
             ));
         }

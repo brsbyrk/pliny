@@ -1,4 +1,4 @@
-//! SQLite store — schema, FTS5, vec0, and CRUD operations.
+//! SQLite store — schema, FTS5, embeddings, provenance, and CRUD operations.
 
 mod schema;
 
