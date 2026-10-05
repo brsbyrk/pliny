@@ -4,7 +4,7 @@
 //! Run `python scripts/setup-model.py` to download and export the model.
 
 use anyhow::{anyhow, Result};
-use std::path::PathBuf;
+use std::path::Path;
 use std::sync::Mutex;
 
 /// 384-dimensional embeddings from all-MiniLM-L6-v2.
@@ -18,7 +18,7 @@ pub struct Embedder {
 
 impl Embedder {
     /// Load the ONNX model. Expects model.onnx and tokenizer.json.
-    pub fn load(model_dir: &PathBuf) -> Result<Self> {
+    pub fn load(model_dir: &Path) -> Result<Self> {
         let model_path = model_dir.join("all-MiniLM-L6-v2").join("model.onnx");
         let tokenizer_path = model_dir.join("all-MiniLM-L6-v2").join("tokenizer.json");
 
@@ -92,19 +92,19 @@ impl Embedder {
         }
 
         if mask_sum > 0.0 {
-            for d in 0..hidden_dim { embedding[d] /= mask_sum; }
+            for v in embedding.iter_mut() { *v /= mask_sum; }
         }
 
         let norm: f32 = embedding.iter().map(|x| x * x).sum::<f32>().sqrt();
         if norm > 0.0 {
-            for d in 0..hidden_dim { embedding[d] /= norm; }
+            for v in embedding.iter_mut() { *v /= norm; }
         }
 
         Ok(embedding)
     }
 
     /// Check if the model is available.
-    pub fn is_available(model_dir: &PathBuf) -> bool {
+    pub fn is_available(model_dir: &Path) -> bool {
         model_dir.join("all-MiniLM-L6-v2").join("model.onnx").exists()
     }
 

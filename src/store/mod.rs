@@ -208,7 +208,7 @@ impl Store {
             }
         }
         let mut top_tags: Vec<_> = tag_counts.into_iter().collect();
-        top_tags.sort_by(|a, b| b.1.cmp(&a.1));
+        top_tags.sort_by_key(|a| std::cmp::Reverse(a.1));
         top_tags.truncate(10);
 
         let last = conn.query_row(
@@ -260,7 +260,7 @@ impl Store {
                 created_at: chrono::DateTime::parse_from_rfc3339(&created_at)
                     .map(|dt| dt.with_timezone(&chrono::Utc))
                     .unwrap_or_else(|_| chrono::Utc::now()),
-                author: crate::core::Author::from_str(&author_str),
+                author: crate::core::Author::from_wire(&author_str),
                 derived_from: serde_json::from_str(&derived_str).unwrap_or_default(),
                 confidence: row.get(9).unwrap_or(1.0),
             })
@@ -420,9 +420,9 @@ impl Store {
             Ok(crate::core::Connection {
                 from: crate::core::EntryId(row.get(0)?),
                 to: crate::core::EntryId(row.get(1)?),
-                kind: crate::core::ConnectionKind::from_str(&row.get::<_, String>(2)?)
+                kind: crate::core::ConnectionKind::from_wire(&row.get::<_, String>(2)?)
                     .unwrap_or(crate::core::ConnectionKind::References),
-                author: crate::core::Author::from_str(&row.get::<_, String>(3)?),
+                author: crate::core::Author::from_wire(&row.get::<_, String>(3)?),
                 note: row.get(4)?,
                 confidence: row.get(5)?,
                 created_at: chrono::DateTime::parse_from_rfc3339(&created_at)

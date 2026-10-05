@@ -154,7 +154,7 @@ impl Store {
                 created_at: chrono::DateTime::parse_from_rfc3339(&created_at)
                     .map(|dt| dt.with_timezone(&chrono::Utc))
                     .unwrap_or_else(|_| chrono::Utc::now()),
-                author: crate::core::Author::from_str(&author_str),
+                author: crate::core::Author::from_wire(&author_str),
                 derived_from: serde_json::from_str(&derived_str).unwrap_or_default(),
                 confidence: row.get(9).unwrap_or(1.0),
             })

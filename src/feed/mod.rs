@@ -69,8 +69,10 @@ impl FeedMonitor {
         let body = response.text().await?;
         let feed = feed_rs::parser::parse(body.as_bytes())?;
 
-        let mut stats = FeedStats::default();
-        stats.entries_found = feed.entries.len();
+        let mut stats = FeedStats {
+            entries_found: feed.entries.len(),
+            ..Default::default()
+        };
 
         for entry in &feed.entries {
             // Get the entry URL
@@ -86,15 +88,17 @@ impl FeedMonitor {
 
             let Some(link) = link else { continue };
 
-            // Dedup: skip if already in DB
-            let conn = store.conn();
-            let exists: bool = conn
-                .query_row(
+            // Dedup: skip if already in DB. The guard is scoped so it is released
+            // before the `await` below — never hold a lock across a suspension point.
+            let exists: bool = {
+                let conn = store.conn();
+                conn.query_row(
                     "SELECT COUNT(*) > 0 FROM entries WHERE source_url = ?1",
                     rusqlite::params![link],
                     |r| r.get(0),
                 )
-                .unwrap_or(false);
+                .unwrap_or(false)
+            };
 
             if exists {
                 continue;

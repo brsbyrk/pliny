@@ -41,9 +41,9 @@ impl Extractor for YouTubeExtractor {
         let transcript = fetch_transcript(client, &video_id).await;
 
         // Build content
+        let author_line = format!("{author} (@YouTube)");
         let mut content = format!(
-            "{author}\n\n{oembed_desc}",
-            author = format!("{author} (@YouTube)"),
+            "{author_line}\n\n{oembed_desc}",
             oembed_desc = if transcript.is_some() {
                 String::new()
             } else {

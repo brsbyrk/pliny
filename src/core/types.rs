@@ -82,7 +82,7 @@ impl Author {
         }
     }
 
-    pub fn from_str(s: &str) -> Self {
+    pub fn from_wire(s: &str) -> Self {
         if let Some(name) = s.strip_prefix("agent:") {
             Author::Agent(name.to_string())
         } else {
@@ -114,7 +114,7 @@ impl ConnectionKind {
         }
     }
 
-    pub fn from_str(s: &str) -> Option<Self> {
+    pub fn from_wire(s: &str) -> Option<Self> {
         match s {
             "supports" => Some(ConnectionKind::Supports),
             "contradicts" => Some(ConnectionKind::Contradicts),
@@ -240,16 +240,16 @@ mod tests {
 
     #[test]
     fn author_roundtrip() {
-        assert_eq!(Author::from_str("human"), Author::Human);
-        assert_eq!(Author::from_str("agent:claude"), Author::Agent("claude".into()));
+        assert_eq!(Author::from_wire("human"), Author::Human);
+        assert_eq!(Author::from_wire("agent:claude"), Author::Agent("claude".into()));
         assert_eq!(Author::Agent("x".into()).as_str(), "agent:x");
     }
 
     #[test]
     fn connection_kind_roundtrip() {
         for k in [ConnectionKind::Supports, ConnectionKind::Contradicts, ConnectionKind::References, ConnectionKind::DerivedFrom] {
-            assert_eq!(ConnectionKind::from_str(k.as_str()), Some(k));
+            assert_eq!(ConnectionKind::from_wire(k.as_str()), Some(k));
         }
-        assert_eq!(ConnectionKind::from_str("bogus"), None);
+        assert_eq!(ConnectionKind::from_wire("bogus"), None);
     }
 }

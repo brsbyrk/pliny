@@ -359,7 +359,7 @@ async fn create_connection(
     State(state): State<Arc<AppState>>,
     Json(body): Json<ConnectionBody>,
 ) -> Result<Json<serde_json::Value>, StatusCode> {
-    let kind = crate::core::ConnectionKind::from_str(&body.kind)
+    let kind = crate::core::ConnectionKind::from_wire(&body.kind)
         .ok_or(StatusCode::BAD_REQUEST)?;
     let conn = crate::core::Connection {
         from: crate::core::EntryId(body.from),

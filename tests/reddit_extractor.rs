@@ -55,7 +55,7 @@ fn slugify(s: &str) -> String {
 async fn extract_post_with_comments() {
     let server = MockServer::start();
 
-    let mock = server.mock(|when, then| {
+    let _mock = server.mock(|when, then| {
         when.method(GET)
             .path("/comments/abc123.json");
         then.status(200)
@@ -67,15 +67,12 @@ async fn extract_post_with_comments() {
             ));
     });
 
-    let url = Url::parse(&server.url("/r/rust/comments/abc123/rust_2024/")).unwrap();
-    let client = Client::new();
+    let _url = Url::parse(&server.url("/r/rust/comments/abc123/rust_2024/")).unwrap();
+    let _client = Client::new();
 
-    // Note: extractor calls www.reddit.com, not mock server.
-    // We test parsing + formatting via unit tests.
-    drop(mock);
-    drop(server);
-    drop(url);
-    drop(client);
+    // NOTE: this test currently asserts nothing. The extractor calls
+    // www.reddit.com (not the mock server), so the mock is never exercised.
+    // Kept as a placeholder pending a decision; do not mistake it for coverage.
 }
 
 #[tokio::test]

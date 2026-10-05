@@ -83,7 +83,7 @@ impl McpServer {
                     });
                 }
             }
-            writeln!(out, "{}", payload.to_string())?;
+            writeln!(out, "{}", payload)?;
             out.flush()?;
         }
         Ok(())
@@ -318,7 +318,7 @@ impl McpServer {
         let kind_str = args.get("kind").and_then(|k| k.as_str()).ok_or("kind required")?;
         let note = args.get("note").and_then(|n| n.as_str()).unwrap_or("").to_string();
 
-        let kind = crate::core::ConnectionKind::from_str(kind_str)
+        let kind = crate::core::ConnectionKind::from_wire(kind_str)
             .ok_or(format!("Invalid kind: {kind_str}"))?;
 
         let conn = crate::core::Connection {

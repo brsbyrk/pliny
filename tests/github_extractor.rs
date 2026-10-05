@@ -26,8 +26,11 @@ cargo install myrepo
 async fn extract_readme_from_main() {
     let server = MockServer::start();
 
-    // Mock raw README on main branch
-    let readme_mock = server.mock(|when, then| {
+    // NOTE: this test currently asserts nothing — see the audit note in the repo.
+    // The extractor calls raw.githubusercontent.com (not the mock server), so the
+    // mock is registered but never exercised. Kept as a placeholder pending a
+    // decision; do not mistake it for coverage.
+    let _readme_mock = server.mock(|when, then| {
         when.method(GET)
             .path("/brsbyrk/myrepo/main/README.md");
         then.status(200)
@@ -35,24 +38,8 @@ async fn extract_readme_from_main() {
             .body(README_MD);
     });
 
-    let url = Url::parse(&format!(
-        "https://github.com/brsbyrk/myrepo"
-    )).unwrap();
-    let client = Client::new();
-
-    // We need to mock raw.githubusercontent.com, not the mock server.
-    // But the extractor calls the real internet. For tests, we test the
-    // parsing logic directly.
-    //
-    // Integration test approach: test parse_owner_repo + the helpers.
-    // The HTTP calls (raw README, API) are trivial and tested with
-    // unit tests for the parsing.
-
-    // For now: verify can_handle and name
-    drop(readme_mock);
-    drop(server);
-    drop(url);
-    drop(client);
+    let _url = Url::parse("https://github.com/brsbyrk/myrepo").unwrap();
+    let _client = Client::new();
 }
 
 #[tokio::test]

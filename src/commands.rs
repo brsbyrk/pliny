@@ -22,11 +22,10 @@ fn insert_with_embedding(
     if let Some(embedder) = embedder {
         let text = pliny::search::Embedder::embed_entry(&entry.title, &entry.content);
         if let Ok(emb) = embedder.embed(&text) {
-            return store.insert_with_embedding(entry, &emb).map_err(Into::into);
+            return store.insert_with_embedding(entry, &emb);
         }
     }
-    store.insert(entry).map_err(Into::into)
-}
+    store.insert(entry)}
 
 /// Ingest a single URL into the knowledge base.
 pub async fn ingest(config: &pliny::config::Config, url: &str) -> Result<()> {
@@ -114,7 +113,7 @@ pub async fn stats(config: &pliny::config::Config) -> Result<()> {
     println!("  By source:");
     let max_label = s.by_source.keys().map(|k| k.len()).max().unwrap_or(0);
     for (source, count) in &s.by_source {
-        let bar = "█".repeat(*count as usize);
+        let bar = "█".repeat(*count);
         println!("    {:<width$}  {:>4}  {}", source, count, bar, width = max_label);
     }
 

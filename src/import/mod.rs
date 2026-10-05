@@ -193,8 +193,7 @@ pub async fn ingest_file(path: &Path, store: &crate::store::Store) -> Result<Imp
         .user_agent("Pliny/0.1 Importer")
         .build()?;
 
-    let mut stats = ImportStats::default();
-    stats.total = total;
+    let mut stats = ImportStats { total, ..Default::default() };
 
     for link in &links {
         tracing::info!("Importing: {}", link.url);
