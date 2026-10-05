@@ -2,6 +2,24 @@
 
 use anyhow::{Context, Result};
 
+/// Re-embed every entry (rebuilds semantic search after a schema or model change).
+pub fn reindex(config: &pliny::config::Config) -> Result<()> {
+    let db_path = config.data_dir.join("pliny.db");
+    let store = pliny::store::Store::open(&db_path)?;
+    let embedder = load_embedder()
+        .context("embedding model not found — run `pliny setup` first")?;
+
+    let entries = store.entries_for_embedding()?;
+    let total = entries.len();
+    for (id, title, content) in &entries {
+        let text = pliny::search::Embedder::embed_entry(title, content);
+        let emb = embedder.embed(&text)?;
+        store.insert_embedding(id, &emb)?;
+    }
+    println!("Reindexed {total} entries.");
+    Ok(())
+}
+
 /// Load the embedder once if the model is available.
 fn load_embedder() -> Option<pliny::search::Embedder> {
     pliny::config::model_dir().and_then(|d| {

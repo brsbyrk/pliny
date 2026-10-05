@@ -61,6 +61,8 @@ enum Command {
     Mcp,
     /// Download the embedding model (enables semantic search)
     Setup,
+    /// Rebuild embeddings for every entry (after a schema or model change)
+    Reindex,
     /// Configure the sync account (email + server URL)
     Account {
         /// Email address for the sync account
@@ -141,6 +143,10 @@ async fn main() -> anyhow::Result<()> {
             } else {
                 println!("Embedding model already present.");
             }
+        }
+        Command::Reindex => {
+            let config = pliny::config::Config::from_env();
+            commands::reindex(&config)?;
         }
         Command::Account { email, server_url, password } => {
             let config = pliny::config::Config::from_env();

@@ -51,9 +51,14 @@ CREATE TRIGGER IF NOT EXISTS entries_au AFTER UPDATE ON entries BEGIN
     VALUES (new.rowid, new.title, new.content);
 END;
 
--- Vector index (384-dim embeddings from all-MiniLM-L6-v2)
-CREATE VIRTUAL TABLE IF NOT EXISTS entries_v0 USING vec0(
-    embedding float[384]
+-- Embeddings (384-dim from all-MiniLM-L6-v2), stored as raw f32 blobs.
+-- Deliberately a plain table, NOT a vec0 virtual table: similarity is computed
+-- in Rust, so no C extension is loaded and the crate needs no `unsafe`.
+-- Keyed by the entry id (SQLite cannot reference an implicit rowid in a FK),
+-- and cascaded so embeddings never outlive their entry.
+CREATE TABLE IF NOT EXISTS embeddings (
+    entry_id TEXT PRIMARY KEY REFERENCES entries(id) ON DELETE CASCADE,
+    vec      BLOB NOT NULL
 );
 
 CREATE INDEX IF NOT EXISTS idx_entries_created_at ON entries(created_at DESC);
@@ -106,6 +111,13 @@ fn run_migrations(conn: &Connection) -> Result<()> {
     if !cols.iter().any(|c| c == "confidence") {
         conn.execute("ALTER TABLE entries ADD COLUMN confidence REAL NOT NULL DEFAULT 1.0", [])?;
     }
+
+    // Databases created before embeddings became a plain table carry a `vec0`
+    // virtual table. Its contents are unreadable now (the C extension is gone),
+    // and dropping a virtual table needs its module, so this is best-effort —
+    // an orphaned table is harmless. Embeddings are derived data; rebuild them
+    // with `pliny reindex`.
+    let _ = conn.execute("DROP TABLE IF EXISTS entries_v0", []);
 
     Ok(())
 }

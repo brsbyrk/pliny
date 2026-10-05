@@ -7,26 +7,9 @@ use rusqlite::Connection;
 use std::path::Path;
 use std::sync::Mutex;
 
-/// Persistent store wrapping a SQLite connection with FTS5 + vec0.
+/// Persistent store wrapping a SQLite connection with FTS5 + embeddings.
 pub struct Store {
     conn: Mutex<Connection>,
-}
-
-/// Register the sqlite-vec extension for every connection opened afterwards.
-///
-/// This is the crate's only `unsafe`: rusqlite's FFI takes a raw function
-/// pointer, so the cast is unavoidable. It is isolated here, documented, and
-/// called before any connection is created.
-#[allow(unsafe_code)]
-fn register_vec_extension() {
-    // SAFETY: `sqlite3_vec_init` is the extension entry point with the signature
-    // SQLite's auto-extension mechanism expects; the transmute is required only
-    // to satisfy rusqlite's raw-pointer FFI type.
-    unsafe {
-        rusqlite::ffi::sqlite3_auto_extension(Some(std::mem::transmute(
-            sqlite_vec::sqlite3_vec_init as *const (),
-        )));
-    }
 }
 
 impl Store {
@@ -34,7 +17,6 @@ impl Store {
         if let Some(parent) = path.parent() {
             std::fs::create_dir_all(parent)?;
         }
-        register_vec_extension();
         let conn = Connection::open(path)?;
         conn.execute_batch("PRAGMA journal_mode=WAL; PRAGMA foreign_keys=ON;")?;
         schema::apply(&conn)?;
@@ -42,7 +24,6 @@ impl Store {
     }
 
     pub fn open_in_memory() -> Result<Self> {
-        register_vec_extension();
         let conn = Connection::open_in_memory()?;
         conn.execute_batch("PRAGMA journal_mode=WAL; PRAGMA foreign_keys=ON;")?;
         schema::apply(&conn)?;
@@ -137,30 +118,53 @@ impl Store {
         Ok(inserted)
     }
 
-    /// Store a 384-dim embedding blob linked to an entry rowid.
+    /// Store a 384-dim embedding blob linked to an entry id.
     pub fn insert_embedding(&self, entry_id: &str, embedding: &[f32]) -> Result<()> {
         let conn = self.conn();
         conn.execute(
-            "INSERT OR REPLACE INTO entries_v0(rowid, embedding)
-             VALUES ((SELECT rowid FROM entries WHERE id = ?1), ?2)",
+            "INSERT OR REPLACE INTO embeddings(entry_id, vec) VALUES (?1, ?2)",
             rusqlite::params![entry_id, f32_to_blob(embedding)],
         )?;
         Ok(())
     }
 
-    /// Vector KNN search via vec0.
+    /// Vector KNN search: a linear scan with cosine similarity.
+    ///
+    /// Embeddings are L2-normalised, so the dot product *is* the cosine
+    /// similarity, and ranking by it preserves the ordering the previous
+    /// vec0 (L2) index produced — for unit vectors the two orderings are
+    /// identical. At personal scale (thousands of entries × 384 dims) this is
+    /// sub-millisecond; an ANN index is a later optimisation, not a need.
     pub fn search_vec(&self, embedding: &[f32], limit: usize) -> Result<Vec<(String, f32)>> {
         let conn = self.conn();
-        let mut stmt = conn.prepare(
-            "SELECT e.id, v.distance
-             FROM entries_v0 v
-             JOIN entries e ON e.rowid = v.rowid
-             WHERE v.embedding MATCH ?1
-             ORDER BY v.distance
-             LIMIT ?2"
-        )?;
-        let rows = stmt.query_map(rusqlite::params![f32_to_blob(embedding), limit], |row| {
-            Ok((row.get::<_, String>(0)?, 1.0 - row.get::<_, f32>(1)?))
+        let mut stmt = conn.prepare("SELECT entry_id, vec FROM embeddings")?;
+        let rows = stmt.query_map([], |row| {
+            Ok((row.get::<_, String>(0)?, row.get::<_, Vec<u8>>(1)?))
+        })?;
+
+        let mut scored: Vec<(String, f32)> = Vec::new();
+        for row in rows {
+            let (id, blob) = row?;
+            let stored = blob_to_f32(&blob);
+            // Skip dimensions that do not match rather than reading out of bounds.
+            if stored.len() != embedding.len() {
+                continue;
+            }
+            let dot: f32 = embedding.iter().zip(stored.iter()).map(|(a, b)| a * b).sum();
+            scored.push((id, dot));
+        }
+
+        scored.sort_by(|a, b| b.1.partial_cmp(&a.1).unwrap_or(std::cmp::Ordering::Equal));
+        scored.truncate(limit);
+        Ok(scored)
+    }
+
+    /// All `(id, title, content)` triples, for re-embedding (`pliny reindex`).
+    pub fn entries_for_embedding(&self) -> Result<Vec<(String, String, String)>> {
+        let conn = self.conn();
+        let mut stmt = conn.prepare("SELECT id, title, content FROM entries")?;
+        let rows = stmt.query_map([], |r| {
+            Ok((r.get::<_, String>(0)?, r.get::<_, String>(1)?, r.get::<_, String>(2)?))
         })?;
         rows.collect::<Result<Vec<_>, _>>().map_err(Into::into)
     }
@@ -453,4 +457,81 @@ pub struct LastEntry {
 
 fn f32_to_blob(data: &[f32]) -> Vec<u8> {
     data.iter().flat_map(|f| f.to_le_bytes()).collect()
+}
+
+fn blob_to_f32(blob: &[u8]) -> Vec<f32> {
+    blob.chunks_exact(4)
+        .map(|c| f32::from_le_bytes([c[0], c[1], c[2], c[3]]))
+        .collect()
+}
+
+#[cfg(test)]
+mod tests {
+    #![allow(clippy::unwrap_used, clippy::panic)]
+
+    use super::*;
+    use crate::core::{Entry, EntryId, SourceType};
+
+    fn entry(id: &str) -> Entry {
+        Entry::captured(
+            EntryId(id.into()),
+            format!("https://example.com/{id}"),
+            id.into(),
+            "content".into(),
+            SourceType::Note,
+            Vec::new(),
+        )
+    }
+
+    /// The vector search must rank by cosine similarity. Embeddings are
+    /// L2-normalised, so the dot product is the cosine; these inputs are
+    /// normalised by hand to keep the expected order exact.
+    #[test]
+    fn vector_search_ranks_by_similarity() {
+        let store = Store::open_in_memory().unwrap();
+        let a = [1.0f32, 0.0, 0.0, 0.0];
+        let b = [0.0f32, 1.0, 0.0, 0.0];
+        let c = [std::f32::consts::FRAC_1_SQRT_2, std::f32::consts::FRAC_1_SQRT_2, 0.0, 0.0];
+
+        for (id, v) in [("a", a), ("b", b), ("c", c)] {
+            store.insert(&entry(id)).unwrap();
+            store.insert_embedding(id, &v).unwrap();
+        }
+
+        // Query closest to `a`: a (cos 1.0), then c (0.707), then b (0.0).
+        let hits = store.search_vec(&a, 3).unwrap();
+        let order: Vec<&str> = hits.iter().map(|(id, _)| id.as_str()).collect();
+        assert_eq!(order, vec!["a", "c", "b"]);
+        assert!((hits[0].1 - 1.0).abs() < 1e-5, "self-similarity should be ~1.0");
+
+        // `limit` is honoured.
+        assert_eq!(store.search_vec(&a, 1).unwrap().len(), 1);
+    }
+
+    /// Deleting an entry must remove its embedding (FK cascade).
+    #[test]
+    fn deleting_an_entry_cascades_to_its_embedding() {
+        let store = Store::open_in_memory().unwrap();
+        store.insert(&entry("x")).unwrap();
+        store.insert_embedding("x", &[1.0, 0.0, 0.0, 0.0]).unwrap();
+        assert_eq!(store.search_vec(&[1.0, 0.0, 0.0, 0.0], 10).unwrap().len(), 1);
+
+        store.delete("x").unwrap();
+        assert_eq!(
+            store.search_vec(&[1.0, 0.0, 0.0, 0.0], 10).unwrap().len(),
+            0,
+            "embedding should be gone with its entry"
+        );
+    }
+
+    /// A stored embedding of the wrong dimension is skipped, not misread.
+    #[test]
+    fn mismatched_dimension_is_skipped() {
+        let store = Store::open_in_memory().unwrap();
+        store.insert(&entry("short")).unwrap();
+        store.insert_embedding("short", &[1.0, 0.0]).unwrap(); // 2-dim, not 4
+
+        let hits = store.search_vec(&[1.0, 0.0, 0.0, 0.0], 10).unwrap();
+        assert!(hits.is_empty(), "wrong-dimension vectors must not match");
+    }
 }

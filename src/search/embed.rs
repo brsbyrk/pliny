@@ -104,8 +104,15 @@ impl Embedder {
     }
 
     /// Check if the model is available.
+    ///
+    /// All three files are required to load the model — a partial download must
+    /// report *unavailable* so `pliny setup` completes it, rather than reporting
+    /// available and then failing to load.
     pub fn is_available(model_dir: &Path) -> bool {
-        model_dir.join("all-MiniLM-L6-v2").join("model.onnx").exists()
+        let dir = model_dir.join("all-MiniLM-L6-v2");
+        dir.join("model.onnx").exists()
+            && dir.join("model.onnx_data").exists()
+            && dir.join("tokenizer.json").exists()
     }
 
     /// Generate embedding for short text (title + first 500 chars of content).
