@@ -1,0 +1,14 @@
+{
+  "name": "pliny-browser-ext",
+  "version": "1.1.0",
+  "private": true,
+  "description": "Save to Pliny — browser extension (Chromium + Firefox)",
+  "scripts": {
+    "lint": "oxlint",
+    "lint:fix": "oxlint --fix",
+    "test": "node test/e2e.mjs"
+  },
+  "devDependencies": {
+    "oxlint": "^1.75.0"
+  }
+}

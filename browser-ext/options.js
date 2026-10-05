@@ -1,23 +1,39 @@
+// Save to Pliny — options.
+const api = globalThis.browser ?? globalThis.chrome;
+
+// Keep this default identical to background.js — one value, one meaning.
+const DEFAULT_SERVER_URL = "http://localhost:3131";
+
+// Accept only http(s) URLs so a typo cannot silently break every save.
+function normaliseServerUrl(raw) {
+  const trimmed = raw.trim().replace(/\/+$/, "");
+  if (!/^https?:\/\/.+/i.test(trimmed)) return null;
+  return trimmed;
+}
+
 const input = document.getElementById("server-url");
 const btnSave = document.getElementById("btn-save-options");
 const status = document.getElementById("status");
 
-// Load current value
-chrome.storage.sync.get({ serverUrl: "http://192.168.1.105:3131" }, (items) => {
-  input.value = items.serverUrl;
-});
+function setStatus(kind, text) {
+  status.className = `status ${kind}`;
+  status.textContent = text;
+}
 
-// Save
-btnSave.addEventListener("click", () => {
-  const url = input.value.trim();
+async function load() {
+  const { serverUrl } = await api.storage.sync.get({ serverUrl: DEFAULT_SERVER_URL });
+  input.value = serverUrl;
+}
+load();
+
+btnSave.addEventListener("click", async () => {
+  const url = normaliseServerUrl(input.value);
   if (!url) {
-    status.className = "status error";
-    status.textContent = "❌ URL cannot be empty";
+    setStatus("error", "❌ Enter a full http(s) URL");
     return;
   }
-  chrome.storage.sync.set({ serverUrl: url }, () => {
-    status.className = "status success";
-    status.textContent = "✅ Saved";
-    setTimeout(() => { status.textContent = ""; }, 2000);
-  });
+  input.value = url;
+  await api.storage.sync.set({ serverUrl: url });
+  setStatus("success", "✅ Saved");
+  setTimeout(() => setStatus("", ""), 2000);
 });

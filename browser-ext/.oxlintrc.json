@@ -1,0 +1,16 @@
+{
+  "$schema": "../ui/node_modules/oxlint/configuration_schema.json",
+  "plugins": ["oxc"],
+  "ignorePatterns": ["node_modules/**", "package-lock.json"],
+  "env": {
+    "browser": true,
+    "webextensions": true
+  },
+  "rules": {
+    "no-unused-vars": "error",
+    "no-undef": "error",
+    "eqeqeq": "error",
+    "no-var": "error",
+    "prefer-const": "error"
+  }
+}

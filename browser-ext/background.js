@@ -1,83 +1,105 @@
+// Save to Pliny — background (MV3 service worker on Chromium, event page on Firefox).
+//
+// Cross-browser: Firefox exposes `browser`, Chromium exposes `chrome`. Both
+// support promise-based MV3 APIs, so a single code path serves both. The one
+// exception is `runtime.onMessage`, where Chrome requires the callback form.
+const api = globalThis.browser ?? globalThis.chrome;
+
 const DEFAULT_SERVER_URL = "http://localhost:3131";
 
-function getServerUrl() {
-  return new Promise((resolve) => {
-    chrome.storage.sync.get({ serverUrl: DEFAULT_SERVER_URL }, (items) => {
-      resolve(items.serverUrl);
-    });
-  });
+async function getServerUrl() {
+  const { serverUrl } = await api.storage.sync.get({ serverUrl: DEFAULT_SERVER_URL });
+  return serverUrl;
 }
 
+/** POST a URL to Pliny. Throws on transport or server error. */
 async function saveToPliny(url) {
   const serverUrl = await getServerUrl();
-  const response = await fetch(`${serverUrl}/api/ingest/add-url`, {
-    method: "POST",
-    headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ url }),
-  });
-  return await response.json();
+
+  let res;
+  try {
+    res = await fetch(`${serverUrl}/api/ingest/add-url`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ url }),
+    });
+  } catch {
+    throw new Error(`cannot reach ${serverUrl}`);
+  }
+  if (!res.ok) {
+    // Prefer the server's own message when it sends one.
+    const detail = await res.json().catch(() => null);
+    throw new Error(detail?.error || `server error ${res.status}`);
+  }
+  return res.json();
 }
 
-// Create context menu items on install
-chrome.runtime.onInstalled.addListener(() => {
-  chrome.contextMenus.create({
+/** Map the server's response to a single user-facing result. One place, one meaning. */
+function describeResult(result) {
+  switch (result?.status) {
+    case "ingested":
+      return { ok: true, title: "Saved to Pliny", message: result.entry_id || "Saved" };
+    case "duplicate":
+      return { ok: true, title: "Already in Pliny", message: result.entry_id || "Already saved" };
+    case "no_content":
+      return { ok: false, title: "Nothing to save", message: "Could not extract content from this page" };
+    default:
+      return { ok: false, title: "Save failed", message: result?.error || "Unknown error" };
+  }
+}
+
+async function report(title, message) {
+  // Best-effort only: a notification failure must not break the save.
+  try {
+    await api.notifications.create({
+      type: "basic",
+      iconUrl: "icons/icon48.png",
+      title,
+      message,
+    });
+  } catch {
+    /* notifications unavailable */
+  }
+}
+
+// Context menus, created once on install (they persist across restarts).
+api.runtime.onInstalled.addListener(() => {
+  api.contextMenus.create({
     id: "save-page",
     title: "Save this page to Pliny",
     contexts: ["page"],
   });
-  chrome.contextMenus.create({
+  api.contextMenus.create({
     id: "save-link",
     title: "Save this link to Pliny",
     contexts: ["link"],
   });
 });
 
-// Handle context menu clicks
-chrome.contextMenus.onClicked.addListener(async (info, tab) => {
-  let url;
-  if (info.menuItemId === "save-link" && info.linkUrl) {
-    url = info.linkUrl;
-  } else if (info.menuItemId === "save-page") {
-    url = info.pageUrl;
-  }
-
+api.contextMenus.onClicked.addListener(async (info) => {
+  const url =
+    info.menuItemId === "save-link"
+      ? info.linkUrl
+      : info.menuItemId === "save-page"
+        ? info.pageUrl
+        : null;
   if (!url) return;
 
   try {
-    const result = await saveToPliny(url);
-    if (result.status === "ingested") {
-      chrome.notifications.create({
-        type: "basic",
-        iconUrl: "icons/icon48.png",
-        title: "Saved to Pliny",
-        message: `✅ ${result.entry_id || "Saved"}`,
-      });
-    } else {
-      chrome.notifications.create({
-        type: "basic",
-        iconUrl: "icons/icon48.png",
-        title: "Save failed",
-        message: `❌ ${result.error || "Unknown error"}`,
-      });
-    }
+    const { title, message } = describeResult(await saveToPliny(url));
+    await report(title, message);
   } catch (err) {
-    chrome.notifications.create({
-      type: "basic",
-      iconUrl: "icons/icon48.png",
-      title: "Save failed",
-      message: "❌ Server unreachable",
-    });
+    await report("Save failed", err.message);
   }
 });
 
-// Handle messages from popup.js
-chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
-  if (message.action === "save") {
-    saveToPliny(message.url)
-      .then((result) => sendResponse({ success: true, data: result }))
-      .catch((err) =>
-        sendResponse({ success: false, error: "Server unreachable" })
-      );
-    return true; // Keep channel open for async response
-  }
+// Popup → background. Callback form with `return true`: Chrome's onMessage does
+// not support returning a promise, and this form works in both engines.
+api.runtime.onMessage.addListener((message, _sender, sendResponse) => {
+  if (message?.action !== "save") return false;
+
+  saveToPliny(message.url)
+    .then((data) => sendResponse(describeResult(data)))
+    .catch((err) => sendResponse({ ok: false, title: "Save failed", message: err.message }));
+  return true; // keep the channel open for the async response
 });

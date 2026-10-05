@@ -1,8 +1,8 @@
 {
   "manifest_version": 3,
   "name": "Save to Pliny",
-  "description": "One-click save to Pliny knowledge base",
-  "version": "1.0.0",
+  "description": "One-click save to your Pliny knowledge base",
+  "version": "1.1.0",
   "permissions": [
     "contextMenus",
     "storage",
@@ -14,11 +14,11 @@
     "https://*/*"
   ],
   "background": {
-    "service_worker": "background.js",
-    "type": "module"
+    "service_worker": "background.js"
   },
   "action": {
     "default_popup": "popup.html",
+    "default_title": "Save to Pliny",
     "default_icon": {
       "16": "icons/icon16.png",
       "48": "icons/icon48.png",

@@ -162,14 +162,22 @@ struct IngestRequest {
     url: String,
 }
 
+/// Error body for a failed ingest — a bare status code tells a client nothing.
+fn ingest_error(status: StatusCode, message: &str) -> (StatusCode, Json<serde_json::Value>) {
+    (
+        status,
+        Json(serde_json::json!({ "status": "error", "error": message })),
+    )
+}
+
 async fn ingest(
     State(state): State<Arc<AppState>>,
     Json(body): Json<IngestRequest>,
-) -> Result<Json<serde_json::Value>, StatusCode> {
+) -> Result<Json<serde_json::Value>, (StatusCode, Json<serde_json::Value>)> {
     let client = reqwest::Client::new();
     let entry = crate::extractors::extract(&client, &body.url)
         .await
-        .map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)?;
+        .map_err(|_| ingest_error(StatusCode::BAD_GATEWAY, "could not fetch or extract that URL"))?;
 
     match entry {
         Some(entry) => {
@@ -184,7 +192,7 @@ async fn ingest(
             } else {
                 state.store.insert(&entry)
             }
-            .map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)?;
+            .map_err(|_| ingest_error(StatusCode::INTERNAL_SERVER_ERROR, "could not store the entry"))?;
 
             Ok(Json(serde_json::json!({
                 "status": if inserted { "ingested" } else { "duplicate" },
