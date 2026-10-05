@@ -1,3 +1,4 @@
+#![allow(clippy::unwrap_used, clippy::panic)]
 //! Integration test for zero-knowledge backup/restore against a mock sync server.
 
 use httpmock::prelude::*;

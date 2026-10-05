@@ -1,3 +1,4 @@
+#![allow(clippy::unwrap_used, clippy::panic)]
 //! Integration tests for the ingest pipeline (extract + store).
 
 use httpmock::prelude::*;

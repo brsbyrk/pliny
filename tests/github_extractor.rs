@@ -1,3 +1,4 @@
+#![allow(clippy::unwrap_used, clippy::panic)]
 //! Integration tests for the GitHub extractor.
 
 use httpmock::prelude::*;

@@ -65,7 +65,8 @@ impl Embedder {
             "token_type_ids" => token_type_ids,
         ];
 
-        let mut session = self.session.lock().unwrap();
+        let mut session = self.session.lock()
+            .map_err(|e| anyhow::anyhow!("session mutex poisoned: {e}"))?;
         let outputs = session.run(inputs)?;
 
         // try_extract_tensor returns (&Shape, &[f32])
@@ -116,6 +117,7 @@ impl Embedder {
 
 #[cfg(test)]
 mod tests {
+    #![allow(clippy::unwrap_used, clippy::panic)]
     use super::*;
 
     #[test]

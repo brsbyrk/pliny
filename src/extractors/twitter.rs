@@ -36,7 +36,8 @@ impl Extractor for XExtractor {
         let document = Html::parse_document(&html);
 
         // Extract og:description — contains "Author: tweet text..."
-        let og_selector = Selector::parse(r#"meta[property="og:description"]"#).unwrap();
+        let og_selector = Selector::parse(r#"meta[property="og:description"]"#)
+            .map_err(|e| anyhow::anyhow!("invalid og:description selector: {e:?}"))?;
         let og_text = document
             .select(&og_selector)
             .find_map(|el| el.value().attr("content"))
@@ -55,7 +56,8 @@ impl Extractor for XExtractor {
         }
 
         // Extract og:title for the author name
-        let title_selector = Selector::parse(r#"meta[property="og:title"]"#).unwrap();
+        let title_selector = Selector::parse(r#"meta[property="og:title"]"#)
+            .map_err(|e| anyhow::anyhow!("invalid og:title selector: {e:?}"))?;
         let og_title = document
             .select(&title_selector)
             .find_map(|el| el.value().attr("content"))
@@ -280,6 +282,7 @@ struct FxMetrics {
 
 #[cfg(test)]
 mod tests {
+    #![allow(clippy::unwrap_used, clippy::panic)]
     use super::*;
 
     #[test]

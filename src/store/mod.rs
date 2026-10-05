@@ -12,16 +12,29 @@ pub struct Store {
     conn: Mutex<Connection>,
 }
 
+/// Register the sqlite-vec extension for every connection opened afterwards.
+///
+/// This is the crate's only `unsafe`: rusqlite's FFI takes a raw function
+/// pointer, so the cast is unavoidable. It is isolated here, documented, and
+/// called before any connection is created.
+#[allow(unsafe_code)]
+fn register_vec_extension() {
+    // SAFETY: `sqlite3_vec_init` is the extension entry point with the signature
+    // SQLite's auto-extension mechanism expects; the transmute is required only
+    // to satisfy rusqlite's raw-pointer FFI type.
+    unsafe {
+        rusqlite::ffi::sqlite3_auto_extension(Some(std::mem::transmute(
+            sqlite_vec::sqlite3_vec_init as *const (),
+        )));
+    }
+}
+
 impl Store {
     pub fn open(path: &Path) -> Result<Self> {
         if let Some(parent) = path.parent() {
             std::fs::create_dir_all(parent)?;
         }
-        unsafe {
-            rusqlite::ffi::sqlite3_auto_extension(Some(std::mem::transmute(
-                sqlite_vec::sqlite3_vec_init as *const (),
-            )));
-        }
+        register_vec_extension();
         let conn = Connection::open(path)?;
         conn.execute_batch("PRAGMA journal_mode=WAL; PRAGMA foreign_keys=ON;")?;
         schema::apply(&conn)?;
@@ -29,11 +42,7 @@ impl Store {
     }
 
     pub fn open_in_memory() -> Result<Self> {
-        unsafe {
-            rusqlite::ffi::sqlite3_auto_extension(Some(std::mem::transmute(
-                sqlite_vec::sqlite3_vec_init as *const (),
-            )));
-        }
+        register_vec_extension();
         let conn = Connection::open_in_memory()?;
         conn.execute_batch("PRAGMA journal_mode=WAL; PRAGMA foreign_keys=ON;")?;
         schema::apply(&conn)?;

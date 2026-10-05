@@ -1,3 +1,4 @@
+#![allow(clippy::unwrap_used, clippy::panic)]
 //! Integration tests for the X/Twitter extractor.
 //!
 //! Tests the og:meta primary extraction and fxtwitter enrichment.

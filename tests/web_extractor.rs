@@ -1,3 +1,4 @@
+#![allow(clippy::unwrap_used, clippy::panic)]
 //! Tests for the web extractor (readability-based HTML extraction).
 
 use httpmock::prelude::*;

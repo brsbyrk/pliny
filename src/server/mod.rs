@@ -528,10 +528,9 @@ fn serve_asset(path: &str) -> Response {
                 );
                 response
             } else {
-                Response::builder()
-                    .status(StatusCode::NOT_FOUND)
-                    .body(axum::body::Body::from("Not Found"))
-                    .unwrap()
+                let mut resp = Response::new(axum::body::Body::from("Not Found"));
+                *resp.status_mut() = StatusCode::NOT_FOUND;
+                resp
             }
         }
     }

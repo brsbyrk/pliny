@@ -145,7 +145,7 @@ async fn fetch_transcript(client: &reqwest::Client, video_id: &str) -> Option<St
         .send().await.ok()?
         .text().await.ok()?;
 
-    Some(parse_timedtext(&xml))
+    parse_timedtext(&xml).ok()
 }
 
 /// Extract the first English caption track URL from ytInitialPlayerResponse.
@@ -185,9 +185,10 @@ fn extract_caption_url(html: &str) -> Option<String> {
 }
 
 /// Parse YouTube timedtext XML into plain text.
-fn parse_timedtext(xml: &str) -> String {
+fn parse_timedtext(xml: &str) -> Result<String> {
     // Simple regex-based parsing — faster than full XML parser for this format
-    let re = regex::Regex::new(r#"<text[^>]*>(.*?)</text>"#).unwrap();
+    let re = regex::Regex::new(r#"<text[^>]*>(.*?)</text>"#)
+        .map_err(|e| anyhow::anyhow!("timedtext regex: {e}"))?;
     let mut lines: Vec<String> = Vec::new();
 
     for cap in re.captures_iter(xml) {
@@ -200,7 +201,7 @@ fn parse_timedtext(xml: &str) -> String {
         }
     }
 
-    lines.join(" ")
+    Ok(lines.join(" "))
 }
 
 fn decode_xml_entities(s: &str) -> String {
@@ -242,6 +243,7 @@ struct OEmbed {
 
 #[cfg(test)]
 mod tests {
+    #![allow(clippy::unwrap_used, clippy::panic)]
     use super::*;
 
     #[test]
@@ -277,7 +279,7 @@ mod tests {
     #[test]
     fn parse_timedtext_simple() {
         let xml = r#"<?xml version="1.0"?><transcript><text start="0.0" dur="1.5">Hello world</text><text start="1.5" dur="2.0">This is a test</text></transcript>"#;
-        let text = parse_timedtext(xml);
+        let text = parse_timedtext(xml).unwrap();
         assert!(text.contains("Hello world"));
         assert!(text.contains("This is a test"));
     }
@@ -285,12 +287,12 @@ mod tests {
     #[test]
     fn parse_timedtext_with_xml_entities() {
         let xml = r#"<text start="0">Hello &amp; welcome to &lt;Rust&gt;</text>"#;
-        let text = parse_timedtext(xml);
+        let text = parse_timedtext(xml).unwrap();
         assert!(text.contains("Hello & welcome to <Rust>"));
     }
 
     #[test]
     fn parse_timedtext_empty() {
-        assert_eq!(parse_timedtext(""), "");
+        assert_eq!(parse_timedtext("").unwrap(), "");
     }
 }

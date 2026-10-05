@@ -64,6 +64,19 @@ argon2 = "0.5"
 aes-gcm = "0.10"
 rand = "0.8"
 
+# ── House lints (same set as vico/other projects) ──
+# Deny unsafe and the panic family in shipped code; test modules opt out
+# explicitly with `#![allow(clippy::unwrap_used, clippy::panic)]`.
+[lints.rust]
+unsafe_code = "deny"
+unused_must_use = "deny"
+
+[lints.clippy]
+unwrap_used = "deny"
+panic = "deny"
+todo = "deny"
+unimplemented = "deny"
+
 [profile.release]
 opt-level = 3
 lto = true
