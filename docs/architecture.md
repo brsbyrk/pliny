@@ -133,3 +133,9 @@ subscription on upload.
   client.
 - **`brsbyrk/pliny-cloud`** — private sync server. Accounts, session tokens,
   encrypted blob storage, billing hooks.
+
+## Future / deferred
+
+A **memory layer** (stating facts rather than saving documents) is designed but
+**deferred** — see [`docs/memory.md`](memory.md). It is a different product and
+is gated on real user demand.
