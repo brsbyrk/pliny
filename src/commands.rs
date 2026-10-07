@@ -231,27 +231,66 @@ pub async fn export_entries(
 }
 
 /// Import bookmarks from a file (browser export, Pocket, Raindrop).
-pub async fn import_file(config: &pliny::config::Config, path: &str) -> Result<()> {
-    let db_path = config.data_dir.join("pliny.db");
-    let store = pliny::store::Store::open(&db_path)?;
+pub async fn import_file(config: &pliny::config::Config, path: &str, dry_run: bool) -> Result<()> {
     let file_path = std::path::Path::new(path);
 
     if !file_path.exists() {
         anyhow::bail!("File not found: {path}");
     }
 
+    // Dry run: report what WOULD be imported and write nothing. This is the
+    // chance to sanity-check a parse before it touches the knowledge base.
+    if dry_run {
+        let links = pliny::import::parse(file_path)?;
+        let mut hosts: std::collections::BTreeMap<String, usize> = Default::default();
+        let mut dated = 0usize;
+        for link in &links {
+            let host = url::Url::parse(&link.url)
+                .ok()
+                .and_then(|u| u.host_str().map(|h| h.trim_start_matches("www.").to_lowercase()))
+                .unwrap_or_else(|| "(unparseable)".to_string());
+            *hosts.entry(host).or_default() += 1;
+            if link.created_at.is_some() {
+                dated += 1;
+            }
+        }
+
+        println!("DRY RUN — nothing written.\n");
+        println!("  links parsed: {}\n", links.len());
+        println!("  by host:");
+        let mut ranked: Vec<_> = hosts.into_iter().collect();
+        ranked.sort_by_key(|(_, n)| std::cmp::Reverse(*n));
+        for (host, n) in ranked.iter().take(15) {
+            println!("    {:>5}  {}", n, host);
+        }
+        println!("\n  carrying a date from the source: {}", dated);
+        println!("  carrying no date:                {}", links.len() - dated);
+        return Ok(());
+    }
+
+    let db_path = config.data_dir.join("pliny.db");
+    let store = pliny::store::Store::open(&db_path)?;
+
     println!("Importing from: {path}");
-    println!("This may take a while (rate-limited at 2 URLs/second)...\n");
+    println!("Paced per host (Reddit is throttled hardest). Re-runnable — a stopped run resumes.\n");
 
     let embedder = load_embedder();
     let stats = pliny::import::ingest_file(file_path, &store, embedder.as_ref()).await?;
 
     println!("\nImport complete:");
-    println!("  Total:     {}", stats.total);
-    println!("  Imported:  {}", stats.imported);
+    println!("  Total:      {}", stats.total);
+    println!("  Imported:   {}", stats.imported);
     println!("  Duplicates: {}", stats.duplicates);
-    if stats.errors > 0 {
-        println!("  Errors:    {}", stats.errors);
+    println!("  Errors:     {}", stats.errors);
+
+    // Leave the failures somewhere they can be retried from, rather than only
+    // in a log line that scrolls away.
+    if !stats.failed.is_empty() {
+        let retry = config.data_dir.join("import-failed.txt");
+        if std::fs::write(&retry, stats.failed.join("\n") + "\n").is_ok() {
+            println!("  Failed URLs written to: {}", retry.display());
+            println!("  Re-run with that file to retry only those.");
+        }
     }
 
     Ok(())

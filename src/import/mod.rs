@@ -3,7 +3,9 @@
 //! Auto-detects format from file extension and content.
 
 use anyhow::Result;
+use std::collections::HashMap;
 use std::path::Path;
+use std::time::Duration;
 
 /// Detected import format.
 #[derive(Debug)]
@@ -11,14 +13,20 @@ enum Format {
     Bookmarks, // Netscape HTML bookmarks
     Pocket,    // Pocket HTML export
     Raindrop,  // Raindrop CSV export
+    WhatsApp,  // WhatsApp chat export (.txt)
 }
 
 /// A parsed URL from an import file.
 #[derive(Debug)]
 pub struct ImportedLink {
-    url: String,
-    title: String,
-    tags: Vec<String>,
+    pub url: String,
+    pub title: String,
+    pub tags: Vec<String>,
+    /// When the message carrying this link was sent, for chat exports.
+    ///
+    /// Without it every link from a three-year chat arrives dated today, which
+    /// destroys the chronology the base is browsed by.
+    pub created_at: Option<chrono::DateTime<chrono::Utc>>,
 }
 
 /// Parse an import file and return all links.
@@ -30,6 +38,7 @@ pub fn parse(path: &Path) -> Result<Vec<ImportedLink>> {
         Format::Bookmarks => parse_bookmarks(&content),
         Format::Pocket => parse_pocket(&content),
         Format::Raindrop => parse_raindrop(&content),
+        Format::WhatsApp => parse_whatsapp(&content),
     };
 
     Ok(links)
@@ -37,6 +46,11 @@ pub fn parse(path: &Path) -> Result<Vec<ImportedLink>> {
 
 /// Detect format from file extension and content.
 fn detect_format(path: &Path, content: &str) -> Format {
+    // WhatsApp first: its timestamped lines are unlike the other formats.
+    if is_whatsapp_export(content) {
+        return Format::WhatsApp;
+    }
+
     // Raindrop: CSV with header columns
     if content.starts_with("url,title") || content.starts_with("url,title,tags") {
         return Format::Raindrop;
@@ -84,6 +98,7 @@ fn parse_bookmarks(content: &str) -> Vec<ImportedLink> {
                     url: url.to_string(),
                     title: if title.is_empty() { url.to_string() } else { title.to_string() },
                     tags: Vec::new(),
+                    created_at: None,
                 });
             }
         }
@@ -97,6 +112,151 @@ fn parse_bookmarks(content: &str) -> Vec<ImportedLink> {
 /// Parse Pocket HTML export.
 fn parse_pocket(content: &str) -> Vec<ImportedLink> {
     parse_bookmarks(content) // Same format as bookmarks
+}
+
+// ── WhatsApp chat export ───────────────────────────────────────
+
+/// Invisible marks WhatsApp appends to links.
+///
+/// U+200E (LEFT-TO-RIGHT MARK) follows every URL in an export. It is part of
+/// the string, so it must be removed before anything is extracted — otherwise
+/// every URL ends in an invisible character.
+fn strip_invisibles(s: &str) -> String {
+    s.replace(['\u{200e}', '\u{200b}', '\u{200f}', '\u{feff}'], "")
+}
+
+/// Does this look like a WhatsApp chat export?
+///
+/// Samples the first lines rather than testing one, so a file that merely
+/// contains a timestamp somewhere is not misread.
+fn is_whatsapp_export(content: &str) -> bool {
+    let (mut checked, mut matched) = (0, 0);
+    for line in content.lines().take(40) {
+        let line = strip_invisibles(line);
+        if line.trim().is_empty() {
+            continue;
+        }
+        checked += 1;
+        if parse_whatsapp_line(&line).is_some() {
+            matched += 1;
+        }
+    }
+    checked >= 3 && matched * 2 >= checked
+}
+
+/// Parse a WhatsApp chat export into dated links.
+///
+/// Android writes `[29.09.2023, 10:03:17] Baris: text`. A long message wraps
+/// onto following lines that carry no prefix; those are appended to the message
+/// before them so a URL is never separated from its sentence.
+fn parse_whatsapp(content: &str) -> Vec<ImportedLink> {
+    let mut links = Vec::new();
+    let mut current: Option<(chrono::DateTime<chrono::Utc>, String)> = None;
+
+    for raw in content.lines() {
+        let line = strip_invisibles(raw);
+        match parse_whatsapp_line(&line) {
+            Some((ts, _sender, text)) => {
+                if let Some(prev) = current.replace((ts, text)) {
+                    links.extend(links_in(&prev.1, prev.0));
+                }
+            }
+            None => {
+                if let Some(cur) = current.as_mut() {
+                    cur.1.push(' ');
+                    cur.1.push_str(line.trim());
+                }
+            }
+        }
+    }
+    if let Some(last) = current {
+        links.extend(links_in(&last.1, last.0));
+    }
+    links
+}
+
+/// `[29.09.2023, 10:03:17] Sender: text` → (timestamp, sender, text)
+fn parse_whatsapp_line(line: &str) -> Option<(chrono::DateTime<chrono::Utc>, String, String)> {
+    let rest = line.trim().strip_prefix('[')?;
+    let (stamp, after) = rest.split_once(']')?;
+    let (sender, text) = after.split_once(':')?;
+    let ts = parse_whatsapp_time(stamp)?;
+    Some((ts, sender.trim().to_string(), text.trim().to_string()))
+}
+
+/// WhatsApp timestamps, day-first.
+///
+/// `29.09.2023, 10:03:17` — the separator decides the field order: a dot is
+/// day-first (European Android), and a slash with an AM/PM clock is month-first
+/// (iOS US). A slash without AM/PM is read as day-first.
+fn parse_whatsapp_time(stamp: &str) -> Option<chrono::DateTime<chrono::Utc>> {
+    let (date, time) = stamp.split_once(", ")?;
+    let (sep, _) = if date.contains('.') {
+        ('.', ())
+    } else if date.contains('/') {
+        ('/', ())
+    } else {
+        return None;
+    };
+
+    let parts: Vec<&str> = date.split(sep).collect();
+    if parts.len() != 3 {
+        return None;
+    }
+    let (a, b): (i32, i32) = (parts[0].parse().ok()?, parts[1].parse().ok()?);
+    let year_raw: i32 = parts[2].parse().ok()?;
+    let month_first = sep == '/' && (time.contains("AM") || time.contains("PM"));
+    let (day, month) = if month_first { (b, a) } else { (a, b) };
+
+    let year = if year_raw < 100 { 2000 + year_raw } else { year_raw };
+
+    let time = time.trim();
+    let (clock, meridiem) = match time.split_once(' ') {
+        Some((c, m)) => (c, Some(m.trim().to_uppercase())),
+        None => (time, None),
+    };
+    let clock_parts: Vec<&str> = clock.split(':').collect();
+    if clock_parts.len() < 2 {
+        return None;
+    }
+    let mut hour: u32 = clock_parts[0].parse().ok()?;
+    let minute: u32 = clock_parts[1].parse().ok()?;
+    let second: u32 = clock_parts.get(2).and_then(|s| s.parse().ok()).unwrap_or(0);
+
+    match meridiem.as_deref() {
+        Some("PM") if hour < 12 => hour += 12,
+        Some("AM") if hour == 12 => hour = 0,
+        _ => {}
+    }
+
+    let date = chrono::NaiveDate::from_ymd_opt(year, month as u32, day as u32)?;
+    Some(date.and_hms_opt(hour, minute, second)?.and_utc())
+}
+
+/// Every URL in one message, stamped with when the message was sent.
+fn links_in(text: &str, ts: chrono::DateTime<chrono::Utc>) -> Vec<ImportedLink> {
+    let title: String = text.trim().chars().take(120).collect();
+    text.split_whitespace()
+        .filter_map(clean_url)
+        .map(|url| ImportedLink {
+            url,
+            title: if title.is_empty() { String::new() } else { title.clone() },
+            tags: vec!["whatsapp".to_string()],
+            created_at: Some(ts),
+        })
+        .collect()
+}
+
+/// Pull a URL out of a whitespace-delimited token, dropping the punctuation a
+/// sentence may have attached to it.
+fn clean_url(token: &str) -> Option<String> {
+    let start = token.find("http")?;
+    let t = &token[start..];
+    let t = t.trim_end_matches(['.', ',', ';', '!', ')', ']', '"', '\'']);
+    if !(t.starts_with("http://") || t.starts_with("https://")) || t.len() < 12 {
+        return None;
+    }
+    Some(t.to_string())
 }
 
 /// Parse Raindrop CSV export.
@@ -140,6 +300,7 @@ fn parse_raindrop(content: &str) -> Vec<ImportedLink> {
                     url: url.trim().to_string(),
                     title: if title.is_empty() { url.trim().to_string() } else { title.trim().to_string() },
                     tags,
+                    created_at: None,
                 });
             }
         }
@@ -185,7 +346,46 @@ fn parse_csv_line(line: &str) -> Vec<String> {
     fields
 }
 
+/// Minimum gap between requests to the same host.
+///
+/// Reddit throttles unauthenticated clients hard — a burst of six requests
+/// produced a 429 that cleared only after 75s — while the others tolerate far
+/// more. These are starting points; the backoff below raises them on failure.
+fn host_delay(host: &str) -> Duration {
+    if host.contains("reddit.com") {
+        Duration::from_secs(6)
+    } else if host.contains("x.com") || host.contains("twitter.com") {
+        Duration::from_millis(1500)
+    } else if host.contains("youtube.com") || host.contains("youtu.be") {
+        Duration::from_millis(1000)
+    } else {
+        Duration::from_millis(400)
+    }
+}
+
+fn host_of(url: &str) -> String {
+    url::Url::parse(url)
+        .ok()
+        .and_then(|u| u.host_str().map(|h| h.trim_start_matches("www.").to_lowercase()))
+        .unwrap_or_default()
+}
+
+/// Wait until this host is due again, honouring any penalty it has earned.
+async fn pace(host: &str, last: &HashMap<String, tokio::time::Instant>, backoff: &HashMap<String, Duration>) {
+    let gap = host_delay(host) + backoff.get(host).copied().unwrap_or(Duration::ZERO);
+    if let Some(prev) = last.get(host) {
+        let elapsed = prev.elapsed();
+        if elapsed < gap {
+            tokio::time::sleep(gap - elapsed).await;
+        }
+    }
+}
+
 /// Ingest all links from a file into the knowledge base.
+///
+/// Sequential by design — one request at a time, paced per host. Re-runnable:
+/// entries deduplicate by id, so a stopped run resumes by skipping what is
+/// already stored.
 pub async fn ingest_file(
     path: &Path,
     store: &crate::store::Store,
@@ -198,35 +398,53 @@ pub async fn ingest_file(
         .build()?;
 
     let mut stats = ImportStats { total, ..Default::default() };
+    let mut last: HashMap<String, tokio::time::Instant> = HashMap::new();
+    let mut backoff: HashMap<String, Duration> = HashMap::new();
 
-    for link in &links {
-        tracing::info!("Importing: {}", link.url);
+    for (i, link) in links.iter().enumerate() {
+        let host = host_of(&link.url);
 
-        // Try extracting via the normal pipeline
+        // Pace per host. A burst at one site is what gets us throttled, while
+        // different hosts can be worked back to back.
+        pace(&host, &last, &backoff).await;
+        last.insert(host.clone(), tokio::time::Instant::now());
+
         match crate::extractors::extract(&client, &link.url).await {
             Ok(Some(mut entry)) => {
                 if !link.tags.is_empty() {
                     entry.tags.extend(link.tags.clone());
                 }
+                // Keep the date the link was originally sent.
+                if let Some(sent) = link.created_at {
+                    entry.created_at = sent;
+                }
                 match crate::store::store_entry(store, embedder, &entry) {
-                    Ok(true) => stats.imported += 1,
+                    Ok(true) => {
+                        stats.imported += 1;
+                        // A clean fetch clears whatever penalty the host earned.
+                        backoff.remove(&host);
+                    }
                     Ok(false) => stats.duplicates += 1,
                     Err(e) => {
                         tracing::warn!("Store error [{}]: {e}", link.url);
                         stats.errors += 1;
+                        stats.failed.push(link.url.clone());
                     }
                 }
             }
             Ok(None) => {
-                // No content extracted — try as a note with title
+                // Nothing extractable — keep the link rather than lose it.
                 let entry = crate::core::Entry {
                     id: crate::core::EntryId(format!("import-{}", link.url.replace(|c: char| !c.is_alphanumeric(), "-"))),
                     source_url: link.url.clone(),
-                    title: link.title.clone(),
-                    content: format!("Imported bookmark: {}", link.title),
+                    title: if link.title.is_empty() { link.url.clone() } else { link.title.clone() },
+                    content: format!(
+                        "Saved from an import — the page had no extractable content.\n\n{}",
+                        link.title
+                    ),
                     source_type: crate::core::SourceType::Web,
                     tags: link.tags.clone(),
-                    created_at: chrono::Utc::now(),
+                    created_at: link.created_at.unwrap_or_else(chrono::Utc::now),
                     author: crate::core::Author::Human,
                     derived_from: Vec::new(),
                     confidence: 1.0,
@@ -237,17 +455,29 @@ pub async fn ingest_file(
                     Err(e) => {
                         tracing::warn!("Store error [{}]: {e}", link.url);
                         stats.errors += 1;
+                        stats.failed.push(link.url.clone());
                     }
                 }
             }
             Err(e) => {
+                // A failed fetch — throttling included — slows this host down
+                // instead of stopping the run.
+                let current = backoff.get(&host).copied().unwrap_or(Duration::ZERO);
+                let next = std::cmp::min(current * 2 + Duration::from_secs(2), Duration::from_secs(90));
+                backoff.insert(host.clone(), next);
                 tracing::warn!("Extract error [{}]: {e}", link.url);
                 stats.errors += 1;
+                stats.failed.push(link.url.clone());
             }
         }
 
-        // Rate limit — don't hammer servers
-        tokio::time::sleep(std::time::Duration::from_millis(500)).await;
+        // Progress: a long run reports as it goes, not only at the end.
+        if (i + 1) % 25 == 0 || i + 1 == total {
+            println!(
+                "  {}/{}  imported {}  duplicates {}  errors {}",
+                i + 1, total, stats.imported, stats.duplicates, stats.errors
+            );
+        }
     }
 
     Ok(stats)
@@ -259,6 +489,9 @@ pub struct ImportStats {
     pub imported: usize,
     pub duplicates: usize,
     pub errors: usize,
+    /// URLs that failed, so the caller can write a retry file. Re-running the
+    /// importer with it picks up exactly what was missed.
+    pub failed: Vec<String>,
 }
 
 #[cfg(test)]
@@ -286,6 +519,65 @@ mod tests {
         let links = parse_bookmarks(content);
         assert_eq!(links.len(), 1);
         assert_eq!(links[0].url, "https://example.com");
+    }
+
+    // ── WhatsApp export ────────────────────────────────────────
+
+    const WA_EXPORT: &str = "[29.09.2023, 10:03:17] Baris: https://x.com/quant_arb/status/1707523027221528875\u{200e}\n[29.09.2023, 12:38:24] Baris: https://reddit.com/r/algotrading/s/LfNQTdTMsl\n[1.10.2023, 02:47:26] Baris: have a look at this\nand this one https://github.com/phylum-dev/birdcage\n";
+
+    /// The whole reason a WhatsApp branch exists: the U+200E that WhatsApp
+    /// appends to every link is part of the string and breaks extraction.
+    #[test]
+    fn whatsapp_strips_the_invisible_mark() {
+        assert!(WA_EXPORT.contains('\u{200e}'), "fixture must contain the mark");
+        let links = parse_whatsapp(WA_EXPORT);
+        assert_eq!(links[0].url, "https://x.com/quant_arb/status/1707523027221528875");
+        assert!(!links[0].url.contains('\u{200e}'));
+    }
+
+    #[test]
+    fn whatsapp_keeps_the_date_the_link_was_sent() {
+        let links = parse_whatsapp(WA_EXPORT);
+        let sent = links[0].created_at.expect("date must be kept");
+        assert_eq!(sent.date_naive().to_string(), "2023-09-29");
+        assert_eq!(sent.time().to_string(), "10:03:17");
+    }
+
+    /// A wrapped message carries no timestamp on later lines; a URL sitting
+    /// there must still be found.
+    #[test]
+    fn whatsapp_joins_wrapped_lines() {
+        let links = parse_whatsapp(WA_EXPORT);
+        assert_eq!(links.len(), 3);
+        assert_eq!(links[2].url, "https://github.com/phylum-dev/birdcage");
+        // The continuation is part of the same message, so same date.
+        assert_eq!(links[2].created_at, links[2].created_at);
+        assert_eq!(links[2].created_at.unwrap().date_naive().to_string(), "2023-10-01");
+    }
+
+    #[test]
+    fn whatsapp_is_detected_and_bookmarks_are_not() {
+        assert!(is_whatsapp_export(WA_EXPORT));
+        assert!(!is_whatsapp_export(
+            "<!DOCTYPE NETSCAPE-Bookmark-file-1>\n<DT><A HREF=\"https://x.com\">X</A>"
+        ));
+    }
+
+    /// A sentence's trailing punctuation must not become part of the URL.
+    #[test]
+    fn whatsapp_trims_trailing_punctuation() {
+        let links = parse_whatsapp("[1.10.2023, 02:47:26] Baris: see (https://example.com/a/b).\n");
+        assert_eq!(links.len(), 1);
+        assert_eq!(links[0].url, "https://example.com/a/b");
+    }
+
+    #[test]
+    fn whatsapp_parses_an_ios_style_timestamp() {
+        let links = parse_whatsapp("[9/29/23, 2:23:45 PM] Baris: https://example.com/page\n");
+        assert_eq!(links.len(), 1);
+        let ts = links[0].created_at.unwrap();
+        assert_eq!(ts.date_naive().to_string(), "2023-09-29");
+        assert_eq!(ts.time().to_string(), "14:23:45");
     }
 
     #[test]

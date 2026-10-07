@@ -42,6 +42,9 @@ enum Command {
     Import {
         /// Path to import file
         file: String,
+        /// Parse and report only: write nothing to the knowledge base
+        #[arg(long)]
+        dry_run: bool,
     },
     /// Show knowledge base statistics
     Stats,
@@ -119,9 +122,9 @@ async fn main() -> anyhow::Result<()> {
             let config = pliny::config::Config::from_env();
             commands::rss(&config, &file).await?;
         }
-        Command::Import { file } => {
+        Command::Import { file, dry_run } => {
             let config = pliny::config::Config::from_env();
-            commands::import_file(&config, &file).await?;
+            commands::import_file(&config, &file, dry_run).await?;
         }
         Command::Stats => {
             let config = pliny::config::Config::from_env();

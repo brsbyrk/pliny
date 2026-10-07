@@ -25,13 +25,20 @@ impl Extractor for XExtractor {
     }
 
     async fn extract(&self, client: &reqwest::Client, url: &Url) -> Result<Option<Entry>> {
-        let html = client
+        let response = client
             .get(url.as_str())
             .header("User-Agent", USER_AGENT)
             .send()
-            .await?
-            .text()
             .await?;
+
+        // A deleted post answers 404 — but with a full HTML page that still
+        // carries og: tags ("Post Not Found - X | 404 Error"). Reading the body
+        // unchecked stored that error page as if it were the tweet.
+        if !response.status().is_success() {
+            return Ok(None);
+        }
+
+        let html = response.text().await?;
 
         let document = Html::parse_document(&html);
 

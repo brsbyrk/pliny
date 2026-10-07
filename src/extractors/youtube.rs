@@ -127,23 +127,31 @@ async fn fetch_transcript(client: &reqwest::Client, video_id: &str) -> Option<St
         "https://www.youtube.com/watch?v={video_id}"
     );
 
-    // Fetch the watch page to find the caption track URL
-    let html = client
+    // Fetch the watch page to find the caption track URL. Check the status:
+    // a missing video answers 404 with an error page, not a player response.
+    let page = client
         .get(&url)
         .header("User-Agent", USER_AGENT)
-        .send().await.ok()?
-        .text().await.ok()?;
+        .send().await.ok()?;
+    if !page.status().is_success() {
+        return None;
+    }
+    let html = page.text().await.ok()?;
 
     // Extract the caption track URL from player_response JSON
     // YouTube embeds this in ytInitialPlayerResponse
     let caption_url = extract_caption_url(&html)?;
 
-    // Fetch and parse the caption XML
-    let xml = client
+    // Fetch and parse the caption XML. Caption URLs expire, and an expired one
+    // returns an error page that must not be parsed as a transcript.
+    let captions = client
         .get(&caption_url)
         .header("User-Agent", USER_AGENT)
-        .send().await.ok()?
-        .text().await.ok()?;
+        .send().await.ok()?;
+    if !captions.status().is_success() {
+        return None;
+    }
+    let xml = captions.text().await.ok()?;
 
     parse_timedtext(&xml).ok()
 }
