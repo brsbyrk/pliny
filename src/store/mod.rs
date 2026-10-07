@@ -170,21 +170,33 @@ impl Store {
     }
 
     /// Hybrid RRF: fuse FTS5 + vector results.
+    ///
+    /// BOTH lists contribute candidates. A vector-only hit — a semantic match
+    /// with no keyword overlap, which is the entire reason to run embeddings —
+    /// must survive fusion. Building the result set from the FTS list alone
+    /// would let fusion only *re-rank* keyword hits, never *recall* anything
+    /// the keyword search missed.
     pub fn search_hybrid(&self, query: &str, embedding: &[f32], limit: usize) -> Result<Vec<crate::search::SearchResult>> {
         let fts = self.search_fts(query, limit * 2)?;
         let vec = self.search_vec(embedding, limit * 2)?;
+
         let mut scores: std::collections::HashMap<String, f32> = std::collections::HashMap::new();
         const K: f32 = 60.0;
         for (i, r) in fts.iter().enumerate() { *scores.entry(r.id.clone()).or_default() += 1.0 / (K + i as f32 + 1.0); }
         for (i, (id, _)) in vec.iter().enumerate() { *scores.entry(id.clone()).or_default() += 1.0 / (K + i as f32 + 1.0); }
-        let mut scored: Vec<_> = scores.into_iter().collect();
-        scored.sort_by(|a, b| b.1.partial_cmp(&a.1).unwrap_or(std::cmp::Ordering::Equal));
-        scored.truncate(limit);
 
+        let mut ranked: Vec<(String, f32)> = scores.into_iter().collect();
+        ranked.sort_by(|a, b| b.1.partial_cmp(&a.1).unwrap_or(std::cmp::Ordering::Equal));
+        ranked.truncate(limit);
+
+        // Reuse the FTS row when there is one — it carries the highlighted
+        // snippet. Otherwise fetch the entry so the hit is still presented.
         let mut results = Vec::new();
-        for (id, _) in &scored {
-            if let Some(r) = fts.iter().find(|r| &r.id == id) {
+        for (id, _) in ranked {
+            if let Some(r) = fts.iter().find(|r| r.id == id) {
                 results.push(r.clone());
+            } else if let Some(r) = self.search_result_by_id(&id)? {
+                results.push(r);
             }
         }
         Ok(results)
@@ -533,5 +545,30 @@ mod tests {
 
         let hits = store.search_vec(&[1.0, 0.0, 0.0, 0.0], 10).unwrap();
         assert!(hits.is_empty(), "wrong-dimension vectors must not match");
+    }
+
+    /// Fusion must RECALL, not only re-rank. A semantic hit with no keyword
+    /// overlap has no FTS row; an implementation that builds its result set
+    /// from the FTS list alone silently drops it, which makes embeddings
+    /// useless. This is the regression guard for that bug.
+    #[test]
+    fn hybrid_keeps_vector_only_hits() {
+        let store = Store::open_in_memory().unwrap();
+        store.insert(&entry("kw")).unwrap(); // matches the query by keyword
+        store.insert(&entry("sem")).unwrap(); // shares no word with the query
+        store.insert_embedding("kw", &[1.0, 0.0, 0.0, 0.0]).unwrap();
+        store.insert_embedding("sem", &[0.0, 1.0, 0.0, 0.0]).unwrap();
+
+        // Precondition: the keyword search really cannot see `sem`, so its
+        // appearance below can only come from the vector list.
+        let fts_ids: Vec<String> = store.search_fts("kw", 10).unwrap().into_iter().map(|r| r.id).collect();
+        assert!(!fts_ids.contains(&"sem".to_string()), "precondition: 'sem' must not match the keyword search");
+
+        // Query embedding points at `sem`, not at the keyword hit.
+        let results = store.search_hybrid("kw", &[0.0, 1.0, 0.0, 0.0], 10).unwrap();
+        let ids: Vec<&str> = results.iter().map(|r| r.id.as_str()).collect();
+
+        assert!(ids.contains(&"sem"), "vector-only hit must survive fusion, got {ids:?}");
+        assert!(ids.contains(&"kw"), "keyword hit must survive fusion, got {ids:?}");
     }
 }

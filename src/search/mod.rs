@@ -162,6 +162,34 @@ impl Store {
 
         Ok(rows.next().transpose()?)
     }
+
+    /// Fetch one entry as a search result, for presentation of vector-only hits
+    /// (a semantic match has no FTS row and therefore no highlighted snippet).
+    pub fn search_result_by_id(&self, id: &str) -> Result<Option<SearchResult>> {
+        let conn = self.conn();
+        let mut stmt = conn.prepare(
+            "SELECT id, title, source_url, source_type, created_at, starred, coalesce(tags, '[]') as tags,
+                    substr(content, 1, 200) AS snippet
+             FROM entries WHERE id = ?"
+        )?;
+
+        let mut rows = stmt.query_map(params![id], |row| {
+            let tags_str: String = row.get(6).unwrap_or_default();
+            let tags: Vec<String> = serde_json::from_str(&tags_str).unwrap_or_default();
+            Ok(SearchResult {
+                id: row.get(0)?,
+                title: row.get(1)?,
+                source_url: row.get(2)?,
+                source_type: row.get(3)?,
+                created_at: row.get(4)?,
+                starred: row.get::<_, i32>(5)? != 0,
+                snippet: row.get(7)?,
+                tags,
+            })
+        })?;
+
+        Ok(rows.next().transpose()?)
+    }
 }
 
 #[cfg(test)]
