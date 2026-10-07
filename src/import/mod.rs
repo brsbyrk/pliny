@@ -186,7 +186,11 @@ fn parse_csv_line(line: &str) -> Vec<String> {
 }
 
 /// Ingest all links from a file into the knowledge base.
-pub async fn ingest_file(path: &Path, store: &crate::store::Store) -> Result<ImportStats> {
+pub async fn ingest_file(
+    path: &Path,
+    store: &crate::store::Store,
+    embedder: Option<&crate::search::Embedder>,
+) -> Result<ImportStats> {
     let links = parse(path)?;
     let total = links.len();
     let client = reqwest::Client::builder()
@@ -204,7 +208,7 @@ pub async fn ingest_file(path: &Path, store: &crate::store::Store) -> Result<Imp
                 if !link.tags.is_empty() {
                     entry.tags.extend(link.tags.clone());
                 }
-                match store.insert(&entry) {
+                match crate::store::store_entry(store, embedder, &entry) {
                     Ok(true) => stats.imported += 1,
                     Ok(false) => stats.duplicates += 1,
                     Err(e) => {
@@ -227,7 +231,7 @@ pub async fn ingest_file(path: &Path, store: &crate::store::Store) -> Result<Imp
                     derived_from: Vec::new(),
                     confidence: 1.0,
                 };
-                match store.insert(&entry) {
+                match crate::store::store_entry(store, embedder, &entry) {
                     Ok(true) => stats.imported += 1,
                     Ok(false) => stats.duplicates += 1,
                     Err(e) => {

@@ -77,22 +77,10 @@ impl TelegramBot {
         }
     }
 
-    /// Insert an entry, embedding it when the model is available.
-    ///
-    /// Telegram is a primary capture path, so this must mirror the dashboard:
-    /// an entry saved without an embedding is invisible to semantic search.
+    /// Insert an entry through the shared write path, so a capture from chat is
+    /// indexed exactly like one from the dashboard.
     fn insert(&self, entry: &crate::core::Entry) -> bool {
-        let stored = match &self.embedder {
-            Some(embedder) => {
-                let text = crate::search::Embedder::embed_entry(&entry.title, &entry.content);
-                match embedder.embed(&text) {
-                    Ok(embedding) => self.store.insert_with_embedding(entry, &embedding),
-                    Err(_) => self.store.insert(entry),
-                }
-            }
-            None => self.store.insert(entry),
-        };
-        stored.unwrap_or(false)
+        crate::store::store_entry(&self.store, self.embedder.as_deref(), entry).unwrap_or(false)
     }
 
     /// Poll for updates and process them. Returns processed count.

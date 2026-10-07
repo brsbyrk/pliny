@@ -10,11 +10,19 @@ use crate::store::Store;
 pub struct FeedMonitor {
     feeds: Vec<String>,
     poll_interval: Duration,
+    embedder: Option<std::sync::Arc<crate::search::Embedder>>,
 }
 
 impl FeedMonitor {
     /// Create a monitor from a feeds file (one URL per line, # comments).
-    pub fn from_file(path: &Path, poll_interval_secs: u64) -> Result<Self> {
+    ///
+    /// The embedder is held as an `Arc` so the long-running poll loop can share
+    /// the one loaded model with the rest of the process.
+    pub fn from_file(
+        path: &Path,
+        poll_interval_secs: u64,
+        embedder: Option<std::sync::Arc<crate::search::Embedder>>,
+    ) -> Result<Self> {
         let content = std::fs::read_to_string(path)?;
         let feeds: Vec<String> = content
             .lines()
@@ -29,6 +37,7 @@ impl FeedMonitor {
         Ok(Self {
             feeds,
             poll_interval: Duration::from_secs(poll_interval_secs),
+            embedder,
         })
     }
 
@@ -107,7 +116,7 @@ impl FeedMonitor {
             // Ingest via the extractor pipeline
             match crate::extractors::extract(client, &link).await {
                 Ok(Some(entry)) => {
-                    if let Err(e) = store.insert(&entry) {
+                    if let Err(e) = crate::store::store_entry(store, self.embedder.as_deref(), &entry) {
                         tracing::warn!("Failed to store feed entry [{}]: {e}", link);
                         stats.errors += 1;
                     } else {
@@ -169,7 +178,7 @@ mod tests {
         let path = dir.join("pliny-test-feeds.txt");
         std::fs::write(&path, "# comments\nhttps://blog1.com/feed.xml\n\nhttps://blog2.com/rss\n").unwrap();
 
-        let monitor = FeedMonitor::from_file(&path, 3600).unwrap();
+        let monitor = FeedMonitor::from_file(&path, 3600, None).unwrap();
         assert_eq!(monitor.feeds.len(), 2);
         assert!(monitor.feeds.contains(&"https://blog1.com/feed.xml".to_string()));
         assert!(monitor.feeds.contains(&"https://blog2.com/rss".to_string()));
@@ -183,7 +192,7 @@ mod tests {
         let path = dir.join("pliny-test-empty.txt");
         std::fs::write(&path, "# only comments\n").unwrap();
 
-        let result = FeedMonitor::from_file(&path, 3600);
+        let result = FeedMonitor::from_file(&path, 3600, None);
         assert!(result.is_err());
 
         let _ = std::fs::remove_file(&path);

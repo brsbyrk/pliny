@@ -477,6 +477,29 @@ fn blob_to_f32(blob: &[u8]) -> Vec<f32> {
         .collect()
 }
 
+/// Store an entry, embedding it when an embedder is supplied.
+///
+/// EVERY write path must go through here. An entry stored without an embedding
+/// is still found by keyword search, so this defect stays invisible until
+/// somebody searches by *meaning* — which is how it survived in six places at
+/// once (CLI, dashboard API, MCP, Telegram, RSS, bookmark import).
+pub fn store_entry(
+    store: &Store,
+    embedder: Option<&crate::search::Embedder>,
+    entry: &crate::core::Entry,
+) -> Result<bool> {
+    match embedder {
+        Some(embedder) => {
+            let text = crate::search::Embedder::embed_entry(&entry.title, &entry.content);
+            match embedder.embed(&text) {
+                Ok(embedding) => store.insert_with_embedding(entry, &embedding),
+                Err(_) => store.insert(entry),
+            }
+        }
+        None => store.insert(entry),
+    }
+}
+
 #[cfg(test)]
 mod tests {
     #![allow(clippy::unwrap_used, clippy::panic)]

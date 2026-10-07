@@ -192,17 +192,8 @@ async fn ingest(
     match entry {
         Some(entry) => {
             let id = entry.id.to_string();
-            let inserted = if let Some(ref embedder) = state.embedder {
-                let text = crate::search::Embedder::embed_entry(&entry.title, &entry.content);
-                if let Ok(emb) = embedder.embed(&text) {
-                    state.store.insert_with_embedding(&entry, &emb)
-                } else {
-                    state.store.insert(&entry)
-                }
-            } else {
-                state.store.insert(&entry)
-            }
-            .map_err(|_| ingest_error(StatusCode::INTERNAL_SERVER_ERROR, "could not store the entry"))?;
+            let inserted = crate::store::store_entry(&state.store, state.embedder.as_deref(), &entry)
+                .map_err(|_| ingest_error(StatusCode::INTERNAL_SERVER_ERROR, "could not store the entry"))?;
 
             Ok(Json(serde_json::json!({
                 "status": if inserted { "ingested" } else { "duplicate" },
@@ -263,16 +254,8 @@ async fn create_note(
         confidence: 1.0,
     };
 
-    state.store.insert(&entry)
+    crate::store::store_entry(&state.store, state.embedder.as_deref(), &entry)
         .map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)?;
-
-    // Embed in background if model available
-    if let Some(ref embedder) = state.embedder {
-        let text = crate::search::Embedder::embed_entry(&entry.title, &entry.content);
-        if let Ok(emb) = embedder.embed(&text) {
-            let _ = state.store.insert_embedding(&id, &emb);
-        }
-    }
 
     Ok(Json(serde_json::json!({"status": "created", "entry_id": id})))
 }

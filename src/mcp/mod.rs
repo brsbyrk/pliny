@@ -267,7 +267,8 @@ impl McpServer {
             Some(entry) => {
                 let id = entry.id.to_string();
                 let title = entry.title.clone();
-                let inserted = self.store.insert(&entry).map_err(|e| e.to_string())?;
+                let inserted = crate::store::store_entry(&self.store, self.embedder.as_ref(), &entry)
+                    .map_err(|e| e.to_string())?;
                 if inserted {
                     Ok(format!("Ingested: {title} [id: {id}]"))
                 } else {
@@ -293,7 +294,7 @@ impl McpServer {
             crate::core::SourceType::Note,
             Vec::new(),
         );
-        self.store.insert(&entry).map_err(|e| e.to_string())?;
+        crate::store::store_entry(&self.store, self.embedder.as_ref(), &entry).map_err(|e| e.to_string())?;
         Ok(format!("Note saved [id: {}]", id.0))
     }
 
@@ -369,7 +370,7 @@ impl McpServer {
             derived_from,
             confidence,
         );
-        self.store.insert(&entry).map_err(|e| e.to_string())?;
+        crate::store::store_entry(&self.store, self.embedder.as_ref(), &entry).map_err(|e| e.to_string())?;
         Ok(format!("Synthesized [id: {}]", id.0))
     }
 }

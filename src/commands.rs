@@ -32,18 +32,16 @@ fn load_embedder() -> Option<pliny::search::Embedder> {
 }
 
 /// Insert an entry, embedding it first if the model is available.
+///
+/// Thin wrapper over the shared write path, so there is exactly ONE
+/// implementation of "store with an embedding when we can".
 fn insert_with_embedding(
     store: &pliny::store::Store,
     embedder: &Option<pliny::search::Embedder>,
     entry: &pliny::core::Entry,
 ) -> Result<bool> {
-    if let Some(embedder) = embedder {
-        let text = pliny::search::Embedder::embed_entry(&entry.title, &entry.content);
-        if let Ok(emb) = embedder.embed(&text) {
-            return store.insert_with_embedding(entry, &emb);
-        }
-    }
-    store.insert(entry)}
+    pliny::store::store_entry(store, embedder.as_ref(), entry)
+}
 
 /// Ingest a single URL into the knowledge base.
 pub async fn ingest(config: &pliny::config::Config, url: &str) -> Result<()> {
@@ -114,6 +112,7 @@ pub async fn rss(config: &pliny::config::Config, file: &str) -> Result<()> {
     let monitor = pliny::feed::FeedMonitor::from_file(
         std::path::Path::new(file),
         3600,
+        load_embedder().map(std::sync::Arc::new),
     )?;
 
     monitor.run_loop(store).await
@@ -244,7 +243,8 @@ pub async fn import_file(config: &pliny::config::Config, path: &str) -> Result<(
     println!("Importing from: {path}");
     println!("This may take a while (rate-limited at 2 URLs/second)...\n");
 
-    let stats = pliny::import::ingest_file(file_path, &store).await?;
+    let embedder = load_embedder();
+    let stats = pliny::import::ingest_file(file_path, &store, embedder.as_ref()).await?;
 
     println!("\nImport complete:");
     println!("  Total:     {}", stats.total);
