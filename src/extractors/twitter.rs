@@ -82,7 +82,11 @@ impl Extractor for XExtractor {
             text.clone()
         };
 
-        let id = EntryId(slugify(&title));
+        // From the URL, never the title. Several posts by one author share a
+        // title when the page carries no author, and would collide on the id —
+        // and when the description has no author, the title falls back to the
+        // profile title, identical for every post that author made.
+        let id = EntryId::from_url(url.as_str());
 
         Ok(Some(Entry {
             id,
@@ -217,23 +221,6 @@ fn extract_tweet_id(url: &str) -> Option<String> {
 
 // ── Slug generation ─────────────────────────────────────────────
 
-fn slugify(title: &str) -> String {
-    let slug = title.to_lowercase();
-    let slug: String = slug
-        .chars()
-        .map(|c| if c.is_alphanumeric() || c == '-' || c == ' ' { c } else { ' ' })
-        .collect();
-    let slug: Vec<&str> = slug.split_whitespace().collect();
-    let slug = slug.join("-");
-    if slug.len() > 64 {
-        slug[..64].to_string()
-    } else if slug.is_empty() {
-        "untitled".to_string()
-    } else {
-        slug
-    }
-}
-
 // ── fxtwitter API types ─────────────────────────────────────────
 
 #[derive(Debug, Deserialize)]
@@ -331,17 +318,6 @@ mod tests {
     fn extract_tweet_id_no_status() {
         let id = extract_tweet_id("https://x.com/karpathy");
         assert!(id.is_none());
-    }
-
-    #[test]
-    fn slugify_basic() {
-        assert_eq!(slugify("Deep Learning 101"), "deep-learning-101");
-    }
-
-    #[test]
-    fn slugify_truncates() {
-        let long = "a".repeat(100);
-        assert_eq!(slugify(&long).len(), 64);
     }
 
     // ── fxtwitter JSON deserialization ──

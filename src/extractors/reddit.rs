@@ -127,7 +127,7 @@ impl Extractor for RedditExtractor {
         }
 
         Ok(Some(Entry {
-            id: EntryId(slugify(&title)),
+            id: EntryId::from_url(canonical.as_str()),
             // The canonical URL, not the /s/ share link we were handed.
             source_url: canonical.to_string(),
             title,
@@ -273,22 +273,6 @@ fn collapse(s: &str) -> String {
     s.split_whitespace().collect::<Vec<_>>().join(" ")
 }
 
-fn slugify(text: &str) -> String {
-    let slug: String = text
-        .to_lowercase()
-        .chars()
-        .map(|c| if c.is_alphanumeric() || c == '-' || c == ' ' { c } else { ' ' })
-        .collect();
-    let slug = slug.split_whitespace().collect::<Vec<_>>().join("-");
-    if slug.len() > 64 {
-        slug[..64].to_string()
-    } else if slug.is_empty() {
-        "untitled".to_string()
-    } else {
-        slug
-    }
-}
-
 // ── Tests ───────────────────────────────────────────────────────
 
 #[cfg(test)]
@@ -359,10 +343,4 @@ mod tests {
         assert_eq!(html_to_text("a &amp;amp; b"), "a & b");
     }
 
-    #[test]
-    fn slugify_bounds_length() {
-        assert_eq!(slugify("Hello, World!"), "hello-world");
-        assert_eq!(slugify(""), "untitled");
-        assert!(slugify(&"x".repeat(200)).len() <= 64);
-    }
 }

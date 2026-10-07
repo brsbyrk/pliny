@@ -161,7 +161,7 @@ async fn fetch_repo_description(client: &reqwest::Client, url: &str) -> Option<S
 }
 
 fn build_entry(title: &str, content: &str, url: &Url) -> Option<Entry> {
-    let id = EntryId(slugify(title));
+    let id = EntryId::from_url(url.as_str());
     Some(Entry {
         id,
         source_url: url.to_string(),
@@ -174,19 +174,6 @@ fn build_entry(title: &str, content: &str, url: &Url) -> Option<Entry> {
             derived_from: Vec::new(),
             confidence: 1.0,
     })
-}
-
-fn slugify(text: &str) -> String {
-    let slug = text.to_lowercase();
-    let slug: String = slug
-        .chars()
-        .map(|c| if c.is_alphanumeric() || c == '-' || c == ' ' { c } else { ' ' })
-        .collect();
-    let slug: Vec<&str> = slug.split_whitespace().collect();
-    let slug = slug.join("-");
-    if slug.len() > 64 { slug[..64].to_string() }
-    else if slug.is_empty() { "untitled".to_string() }
-    else { slug }
 }
 
 // ── API types ──────────────────────────────────────────────────
@@ -242,8 +229,4 @@ mod tests {
         assert!(parse_owner_repo(&url).is_none());
     }
 
-    #[test]
-    fn slugify_owner_repo() {
-        assert_eq!(slugify("brsbyrk/pliny"), "brsbyrk-pliny");
-    }
 }

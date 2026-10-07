@@ -61,7 +61,7 @@ impl Extractor for YouTubeExtractor {
             );
         }
 
-        let id = EntryId(slugify(&title));
+        let id = EntryId::from_url(url.as_str());
 
         Ok(Some(Entry {
             id,
@@ -222,19 +222,6 @@ fn decode_xml_entities(s: &str) -> String {
 }
 
 // ── Slug ───────────────────────────────────────────────────────
-
-fn slugify(text: &str) -> String {
-    let slug = text.to_lowercase();
-    let slug: String = slug
-        .chars()
-        .map(|c| if c.is_alphanumeric() || c == '-' || c == ' ' { c } else { ' ' })
-        .collect();
-    let slug: Vec<&str> = slug.split_whitespace().collect();
-    let slug = slug.join("-");
-    if slug.len() > 64 { slug[..64].to_string() }
-    else if slug.is_empty() { "untitled".to_string() }
-    else { slug }
-}
 
 // ── API types ──────────────────────────────────────────────────
 

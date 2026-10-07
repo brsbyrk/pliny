@@ -47,7 +47,7 @@ impl Extractor for WebExtractor {
             return Ok(None);
         }
 
-        let id = EntryId(slugify(&product.title));
+        let id = EntryId::from_url(url.as_str());
 
         Ok(Some(Entry {
             id,
@@ -65,23 +65,5 @@ impl Extractor for WebExtractor {
 
     fn name(&self) -> &'static str {
         "web"
-    }
-}
-
-/// Generate a URL-safe slug from a title.
-fn slugify(title: &str) -> String {
-    let slug = title.to_lowercase();
-    let slug: String = slug
-        .chars()
-        .map(|c| if c.is_alphanumeric() || c == '-' || c == ' ' { c } else { ' ' })
-        .collect();
-    let slug: Vec<&str> = slug.split_whitespace().collect();
-    let slug = slug.join("-");
-    if slug.len() > 64 {
-        slug[..64].to_string()
-    } else if slug.is_empty() {
-        "untitled".to_string()
-    } else {
-        slug
     }
 }

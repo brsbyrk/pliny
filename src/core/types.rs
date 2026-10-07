@@ -59,6 +59,59 @@ impl SourceType {
 #[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize, Deserialize)]
 pub struct EntryId(pub String);
 
+impl EntryId {
+    /// A stable, collision-free id derived from a URL.
+    ///
+    /// Ids must come from the URL, never the title. Two posts by one author can
+    /// share a title — an X page whose description carries no author falls back
+    /// to the profile title, identical for every post that author made — and a
+    /// title-derived id then collides on the primary key, so every post after
+    /// the first is rejected and silently lost.
+    ///
+    /// Tracking parameters are stripped first, so the same page shared twice
+    /// with different query suffixes still deduplicates.
+    pub fn from_url(url: &str) -> Self {
+        let normalized = normalize_url(url);
+        let slug = slug_bounded(&normalized, 48);
+        let mut hasher = std::collections::hash_map::DefaultHasher::new();
+        std::hash::Hash::hash(&normalized, &mut hasher);
+        let digest = std::hash::Hasher::finish(&hasher) as u32;
+        EntryId(format!("{slug}-{digest:08x}"))
+    }
+}
+
+/// Host + path, lowercased, without query or fragment.
+fn normalize_url(url: &str) -> String {
+    match url::Url::parse(url) {
+        Ok(mut u) => {
+            u.set_query(None);
+            u.set_fragment(None);
+            let host = u.host_str().unwrap_or("").trim_start_matches("www.").to_lowercase();
+            let path = u.path().trim_end_matches('/');
+            format!("{host}{path}")
+        }
+        Err(_) => url.to_string(),
+    }
+}
+
+/// Slugify, bounded to `max` characters at a word boundary where possible.
+fn slug_bounded(text: &str, max: usize) -> String {
+    let slug: String = text
+        .to_lowercase()
+        .chars()
+        .map(|c| if c.is_alphanumeric() { c } else { '-' })
+        .collect();
+    let slug = slug.split('-').filter(|s| !s.is_empty()).collect::<Vec<_>>().join("-");
+    if slug.len() <= max {
+        return if slug.is_empty() { "entry".to_string() } else { slug };
+    }
+    let cut = &slug[..max];
+    match cut.rfind('-') {
+        Some(i) if i > max / 2 => cut[..i].to_string(),
+        _ => cut.to_string(),
+    }
+}
+
 impl std::fmt::Display for EntryId {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         write!(f, "{}", self.0)
@@ -251,5 +304,35 @@ mod tests {
             assert_eq!(ConnectionKind::from_wire(k.as_str()), Some(k));
         }
         assert_eq!(ConnectionKind::from_wire("bogus"), None);
+    }
+
+    /// The collision that motivated `from_url`: two posts by one author whose
+    /// pages carry the same title must still get different ids. With a
+    /// title-derived id the second post was rejected by the primary key and
+    /// silently lost.
+    #[test]
+    fn url_ids_do_not_collide_on_a_shared_title() {
+        let a = EntryId::from_url("https://x.com/GoshawkTrades/status/1689725898113585152");
+        let b = EntryId::from_url("https://x.com/GoshawkTrades/status/1707482899677634838");
+        assert_ne!(a.0, b.0);
+    }
+
+    /// Tracking parameters must not create a second entry for the same page —
+    /// X share links carry a different `?t=…&s=…` every time.
+    #[test]
+    fn url_ids_ignore_tracking_parameters() {
+        let plain = EntryId::from_url("https://x.com/karpathy/status/1708195223904645236");
+        let tracked = EntryId::from_url(
+            "https://x.com/karpathy/status/1708195223904645236?t=KNanQ54Vj0YY_3DnjudMxg&s=08",
+        );
+        assert_eq!(plain.0, tracked.0);
+    }
+
+    /// `www.` and a trailing slash are the same page.
+    #[test]
+    fn url_ids_normalise_host_and_trailing_slash() {
+        let a = EntryId::from_url("https://www.reddit.com/r/rust/comments/abc/post/");
+        let b = EntryId::from_url("https://reddit.com/r/rust/comments/abc/post");
+        assert_eq!(a.0, b.0);
     }
 }
