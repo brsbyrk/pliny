@@ -24,7 +24,7 @@ struct Assets;
 /// Shared application state.
 pub struct AppState {
     pub store: Arc<Store>,
-    pub embedder: Option<crate::search::Embedder>,
+    pub embedder: Option<Arc<crate::search::Embedder>>,
     pub data_dir: std::path::PathBuf,
 }
 
@@ -65,12 +65,14 @@ pub async fn serve(config: &Config) -> Result<()> {
     tracing::info!("Database: {} entries", count);
 
     // Try loading embedding model; auto-download if missing (first run).
+    // Wrapped in Arc so the Telegram bot shares the ONE loaded model rather
+    // than loading its own copy.
     let embedder = if crate::search::Embedder::is_available(&config.model_dir) {
-        crate::search::Embedder::load(&config.model_dir).ok()
+        crate::search::Embedder::load(&config.model_dir).ok().map(Arc::new)
     } else {
         tracing::info!("Embedding model not found — downloading (~86 MB, one-time)...");
         match crate::setup::ensure_model(config).await {
-            Ok(_) => crate::search::Embedder::load(&config.model_dir).ok(),
+            Ok(_) => crate::search::Embedder::load(&config.model_dir).ok().map(Arc::new),
             Err(e) => {
                 tracing::warn!("Model download failed ({e}); falling back to keyword search. Run `pliny setup` to retry.");
                 None
@@ -84,8 +86,8 @@ pub async fn serve(config: &Config) -> Result<()> {
 
     let state = Arc::new(AppState { store: store.clone(), embedder, data_dir: config.data_dir.clone() });
 
-    // Start Telegram bot if token is set
-    crate::message_source::start_bots(state.store.clone());
+    // Start Telegram bot if token is set — it shares the loaded embedder.
+    crate::message_source::start_bots(state.store.clone(), state.embedder.clone());
 
     let app = router(state);
 

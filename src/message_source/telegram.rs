@@ -14,6 +14,7 @@ pub struct TelegramBot {
     token: String,
     client: Client,
     store: Arc<Store>,
+    embedder: Option<Arc<crate::search::Embedder>>,
     offset: TokioMutex<i64>,
 }
 
@@ -62,13 +63,36 @@ struct TgSendResponse {
 }
 
 impl TelegramBot {
-    pub fn new(token: String, store: Arc<Store>) -> Self {
+    pub fn new(
+        token: String,
+        store: Arc<Store>,
+        embedder: Option<Arc<crate::search::Embedder>>,
+    ) -> Self {
         Self {
             token,
             client: Client::new(),
             store,
+            embedder,
             offset: TokioMutex::new(-1),
         }
+    }
+
+    /// Insert an entry, embedding it when the model is available.
+    ///
+    /// Telegram is a primary capture path, so this must mirror the dashboard:
+    /// an entry saved without an embedding is invisible to semantic search.
+    fn insert(&self, entry: &crate::core::Entry) -> bool {
+        let stored = match &self.embedder {
+            Some(embedder) => {
+                let text = crate::search::Embedder::embed_entry(&entry.title, &entry.content);
+                match embedder.embed(&text) {
+                    Ok(embedding) => self.store.insert_with_embedding(entry, &embedding),
+                    Err(_) => self.store.insert(entry),
+                }
+            }
+            None => self.store.insert(entry),
+        };
+        stored.unwrap_or(false)
     }
 
     /// Poll for updates and process them. Returns processed count.
@@ -132,7 +156,7 @@ impl TelegramBot {
                     derived_from: Vec::new(),
                     confidence: 1.0,
                 };
-                let inserted = self.store.insert(&entry).unwrap_or(false);
+                let inserted = self.insert(&entry);
                 if inserted {
                     let _ = self.reply(&chat_id, "Saved your note.").await;
                 }
@@ -151,7 +175,7 @@ impl TelegramBot {
                 Ok(Some(entry)) => {
                     let title = entry.title.clone();
                     let source = entry.source_type.as_str().to_string();
-                    let inserted = self.store.insert(&entry).unwrap_or(false);
+                    let inserted = self.insert(&entry);
                     if inserted {
                         let _ = self.reply(&chat_id, &format!("Saved: {} [{}]", title, source)).await;
                     } else {
