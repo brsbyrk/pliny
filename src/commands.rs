@@ -82,7 +82,15 @@ pub async fn search(config: &pliny::config::Config, query: &str) -> Result<()> {
     let db_path = config.data_dir.join("pliny.db");
     let store = pliny::store::Store::open(&db_path)?;
 
-    let results = store.search_fts(query, 20)?;
+    // Same hybrid path as the dashboard and MCP: fuse FTS5 with vector
+    // similarity when the embedding model is available.
+    let results = match load_embedder() {
+        Some(embedder) => match embedder.embed(query) {
+            Ok(embedding) => store.search_hybrid(query, &embedding, 20)?,
+            Err(_) => store.search_fts(query, 20)?,
+        },
+        None => store.search_fts(query, 20)?,
+    };
 
     if results.is_empty() {
         println!("No results for: {query}");

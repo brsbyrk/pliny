@@ -147,8 +147,16 @@ async fn search(
         })));
     }
 
-    let results = state.store.search_fts(&query, params.limit)
-        .map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)?;
+    // Hybrid: fuse FTS5 with vector similarity when the embedding model is
+    // loaded, so the dashboard searches by meaning, not only by keyword.
+    let results = match &state.embedder {
+        Some(embedder) => match embedder.embed(&query) {
+            Ok(embedding) => state.store.search_hybrid(&query, &embedding, params.limit),
+            Err(_) => state.store.search_fts(&query, params.limit),
+        },
+        None => state.store.search_fts(&query, params.limit),
+    }
+    .map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)?;
 
     Ok(Json(serde_json::json!({
         "entries": results,
