@@ -557,13 +557,13 @@ export default function App() {
 
       {/* Detail dialog */}
       <Dialog open={!!detail} onOpenChange={(open) => { if (!open) { setDetail(null); setDetailContent(null); setRelated(null); } }}>
-        <DialogContent className="max-w-lg max-h-[80vh] overflow-y-auto">
+        <DialogContent className="max-w-[95vw] w-[95vw] h-[90vh] max-h-[90vh] p-0 gap-0 flex flex-col overflow-hidden">
           {detail && (
             <>
-              <DialogHeader>
-                <DialogTitle className="pr-6">{detail.title}</DialogTitle>
+              <DialogHeader className="px-6 pt-6 pb-3 pr-14">
+                <DialogTitle className="pr-6 text-xl leading-snug">{detail.title}</DialogTitle>
               </DialogHeader>
-              <div className="flex gap-2 mb-3 -mt-1">
+              <div className="flex gap-2 px-6 pb-4 border-b">
                 <Button variant="ghost" size="sm" className="text-xs h-7 px-2"
                   onClick={() => { setEditing(true); setEditTitle(detail.title); setEditContent(detailContent || ''); }}>
                   ✏️ Edit
@@ -581,8 +581,9 @@ export default function App() {
                   🗑 Delete
                 </Button>
               </div>
-              <div className="space-y-3">
-                <div className="flex gap-2 items-center text-xs text-muted-foreground">
+              <div className="flex-1 min-h-0 grid md:grid-cols-[minmax(0,1fr)_340px]">
+              <div className="overflow-y-auto px-6 py-5 space-y-3">
+                <div className="flex flex-wrap gap-2 items-center text-xs text-muted-foreground">
                   <Badge variant="outline" className="text-[10px]">
                     {SRC_LABELS[detail.source_type] || detail.source_type}
                   </Badge>
@@ -644,8 +645,9 @@ export default function App() {
                     )}
                 </div>
               </div>
+              <aside className="overflow-y-auto border-t md:border-t-0 md:border-l px-6 py-5 bg-muted/20">
               {connections.length > 0 && (
-                <div className="mt-4 pt-4 border-t">
+                <div className="mb-5">
                   <h4 className="text-xs font-medium text-muted-foreground mb-2">Connections</h4>
                   <div className="flex flex-col gap-1.5">
                     {connections.map((c, i) => {
@@ -668,7 +670,7 @@ export default function App() {
                 </div>
               )}
               {related && related.length > 0 && (
-                <div className="mt-4 pt-4 border-t">
+                <div className="mb-5">
                   <h4 className="text-xs font-medium text-muted-foreground mb-2">Related</h4>
                   <div className="flex flex-col gap-1.5">
                     {related.map(r => (
@@ -705,6 +707,8 @@ export default function App() {
                   </div>
                 </div>
               )}
+              </aside>
+              </div>
             </>
           )}
         </DialogContent>
