@@ -65,6 +65,8 @@ cargo build --release
 
 One binary, no external dependencies. The dashboard is embedded via `rust-embed`.
 
+Running it as an always-on service on your own server? See [docs/self-hosting.md](docs/self-hosting.md).
+
 ## Usage
 
 ```bash

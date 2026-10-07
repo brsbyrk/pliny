@@ -1,0 +1,99 @@
+# Self-hosting Pliny on a local server
+
+How Pliny runs on the home server, and how to operate it. This is separate from
+[DEPLOY.md](DEPLOY.md), which covers the public landing page and the hosted sync
+server.
+
+## Where things live
+
+| Thing | Path |
+|---|---|
+| Source (also the dev clone) | `~/workspace/pliny` on `brs@192.168.1.106` |
+| Database + model | `/data/pliny` (`PLINY_DATA_DIR`), model at `/data/pliny/models` |
+| Service unit | `~/.config/systemd/user/pliny.service` |
+| Dashboard + API | `http://192.168.1.106:3131` |
+
+The data lives under `/data`, not `$HOME`, so it survives a home-directory wipe
+and sits with the other services. `/data` is data only; repos live in
+`~/workspace`.
+
+## Service
+
+Runs as a **user** systemd unit, not a system one — the box has no passwordless
+sudo.
+
+```bash
+systemctl --user status pliny      # state
+systemctl --user restart pliny     # after a rebuild
+journalctl --user -u pliny -f      # live log
+```
+
+`loginctl show-user brs | grep Linger` must report `Linger=yes`. Without linger,
+the service is killed the moment the last SSH session closes — it would look
+fine in testing and be dead overnight.
+
+```bash
+loginctl enable-linger brs         # works without sudo
+```
+
+## Build and deploy a change
+
+```bash
+cd ~/workspace/pliny && git pull --ff-only
+cd ui && npm ci && cd ..           # see the trap below
+~/.cargo/bin/cargo build --release
+systemctl --user restart pliny
+```
+
+### Trap: a missing UI fails silently
+
+`build.rs` runs the frontend build and prints only a **warning** if it fails, then
+the Rust build succeeds anyway. The result is a binary serving an empty dashboard
+with a green build. `ui/node_modules` must exist first — `npm ci` before
+`cargo build`.
+
+### Trap: `cargo` is not on PATH over SSH
+
+Non-interactive SSH does not read the shell profile, so use the full path
+(`~/.cargo/bin/cargo`) or `bash -lc`.
+
+## Environment
+
+`PLINY_DATA_DIR` and `PLINY_MODEL_DIR` are set in two places, and they must agree:
+
+1. `~/.config/systemd/user/pliny.service` — for the service.
+2. `~/.profile` — for the CLI in a login shell.
+
+Put them in `~/.profile`, **not** at the end of `~/.bashrc`. Ubuntu's `.bashrc`
+returns early when the shell is not interactive, so exports appended there never
+run for `ssh host 'command'` or `bash -lc`. Symptom: the CLI silently creates a
+second, empty database at `~/.local/share/pliny/` while the service keeps writing
+to `/data/pliny`.
+
+## Operating
+
+```bash
+pliny stats                       # CLI, sees the same DB as the service
+pliny ingest <url>
+pliny search "how does RRF work"
+pliny mcp                         # MCP server for AI agents (stdio)
+```
+
+`sqlite3` is **not installed** on the server. Inspect the database with Python:
+
+```bash
+python3 -c "import sqlite3;c=sqlite3.connect('/data/pliny/pliny.db');print(c.execute('SELECT COUNT(*) FROM entries').fetchone())"
+```
+
+## Backups
+
+`pliny backup` uploads an encrypted snapshot to the sync server. The database is
+also a single file at `/data/pliny/pliny.db` — copying it while the service runs
+is not safe; use `pliny backup`, or stop the service first.
+
+## Pushing to GitHub from the server
+
+The unit's git identity is set, but the remote is HTTPS and the SSH key is
+**not registered** with GitHub, so `git push` from here fails. To enable it, add
+the server's public key (`~/.ssh/id_ed25519_github.pub`) under GitHub →
+Settings → SSH and GPG keys. Until then, push from the Mac and `git pull` here.
