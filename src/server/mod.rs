@@ -398,6 +398,15 @@ async fn on_this_day(
     Ok(Json(serde_json::json!({ "entries": entries })))
 }
 
+/// Minimum cosine similarity for an entry to count as "related".
+///
+/// Without a floor the top-5 are returned regardless of how unrelated they are,
+/// so as soon as the base has a few entries the sidebar shows near-zero matches
+/// as "Related". Measured on real data: the one genuinely related pair scored
+/// 0.436 while every other pair was <= 0.205 — this sits in that gap. Below the
+/// floor the sidebar shows its empty state instead of listing noise.
+const RELATED_MIN_SCORE: f32 = 0.30;
+
 async fn related_entries(
     State(state): State<Arc<AppState>>,
     axum::extract::Path(id): axum::extract::Path<String>,
@@ -409,26 +418,16 @@ async fn related_entries(
         return Ok(Json(serde_json::json!({"related": []})));
     };
 
-    // Use vector search if model available, else FTS5 with title
-    let model_dir = std::env::var("PLINY_MODEL_DIR")
-        .map(std::path::PathBuf::from)
-        .unwrap_or_else(|_| {
-            dirs::data_dir()
-                .unwrap_or_else(|| std::path::PathBuf::from("."))
-                .join("pliny")
-                .join("models")
-        });
-
-    if crate::search::Embedder::is_available(&model_dir) {
-        let embedder = crate::search::Embedder::load(&model_dir)
-            .map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)?;
+    // Use the embedder already loaded into AppState. Loading a fresh one here
+    // would re-read the 86MB model on every request.
+    if let Some(embedder) = &state.embedder {
         let text = crate::search::Embedder::embed_entry(&entry.title, &entry.content);
         let embedding = embedder.embed(&text)
             .map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)?;
         let related = state.store.search_vec(&embedding, 6)
             .map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)?;
         let ids: Vec<String> = related.into_iter()
-            .filter(|(rid, _)| rid != &id)
+            .filter(|(rid, score)| rid != &id && *score >= RELATED_MIN_SCORE)
             .take(5)
             .map(|(rid, _)| rid)
             .collect();

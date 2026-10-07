@@ -582,7 +582,8 @@ export default function App() {
                 </Button>
               </div>
               <div className="flex-1 min-h-0 grid md:grid-cols-[minmax(0,1fr)_340px]">
-              <div className="overflow-y-auto px-6 py-5 space-y-3">
+              <div className="overflow-y-auto px-6 py-5">
+              <div className="mx-auto max-w-3xl space-y-3">
                 <div className="flex flex-wrap gap-2 items-center text-xs text-muted-foreground">
                   <Badge variant="outline" className="text-[10px]">
                     {SRC_LABELS[detail.source_type] || detail.source_type}
@@ -645,6 +646,7 @@ export default function App() {
                     )}
                 </div>
               </div>
+              </div>
               <aside className="overflow-y-auto border-t md:border-t-0 md:border-l px-6 py-5 bg-muted/20">
               {connections.length > 0 && (
                 <div className="mb-5">
@@ -706,6 +708,12 @@ export default function App() {
                     ))}
                   </div>
                 </div>
+              )}
+              {connections.length === 0 && (!related || related.length === 0) && (
+                <p className="text-xs text-muted-foreground/60 leading-relaxed">
+                  Nothing linked yet. Open a related entry and use 🔗 to connect it —
+                  connections and related entries appear here.
+                </p>
               )}
               </aside>
               </div>
