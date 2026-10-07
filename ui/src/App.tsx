@@ -40,6 +40,14 @@ type Theme = 'dark' | 'light';
 
 const SRC_LABELS: Record<string, string> = { x: 'X', youtube: 'YT', github: 'GH', reddit: 'Reddit', web: 'Web', feed: 'Feed', note: 'Note' };
 
+/** The typed connection vocabulary. One list, so the menu and the labels agree. */
+const CONNECTION_KINDS: { value: string; label: string }[] = [
+  { value: 'references', label: 'references' },
+  { value: 'supports', label: 'supports' },
+  { value: 'contradicts', label: 'contradicts' },
+  { value: 'derived_from', label: 'derived from' },
+];
+
 function timeAgo(iso: string) {
   const diff = Date.now() - new Date(iso).getTime();
   const mins = Math.floor(diff / 60000);
@@ -60,6 +68,11 @@ export default function App() {
   const [detailContent, setDetailContent] = useState<string | null>(null);
   const [related, setRelated] = useState<Entry[] | null>(null);
   const [connections, setConnections] = useState<Connection[]>([]);
+  const [connectFor, setConnectFor] = useState<string | null>(null);
+  const [colOpen, setColOpen] = useState(false);
+  const [colFor, setColFor] = useState<string | null>(null);
+  const [colName, setColName] = useState('');
+  const [collections, setCollections] = useState<{ id: string; name: string; count: number }[]>([]);
   const [editing, setEditing] = useState(false);
   const [editTitle, setEditTitle] = useState('');
   const [editContent, setEditContent] = useState('');
@@ -151,25 +164,35 @@ export default function App() {
     fetchEntries(query, 1);
   };
 
-  const addToCol = async (entryId: string) => {
+  /** Open the collection picker for an entry (replaces a native prompt). */
+  const openCollections = async (entryId: string) => {
     const r = await fetch(`${API}/api/collections`);
     if (!r.ok) return;
-    const cols = ((await r.json()).collections || []) as {id:string,name:string,count:number}[];
-    const name = prompt(`Add to collection...\n\nExisting: ${cols.map(c => c.name).join(', ') || 'none'}\n\nEnter name (new or existing):`);
+    setCollections((await r.json()).collections || []);
+    setColName('');
+    setColFor(entryId);
+    setColOpen(true);
+  };
+
+  /** Add an entry to a named collection, creating that collection if it is new. */
+  const addToCollection = async (entryId: string, rawName: string) => {
+    const name = rawName.trim();
     if (!name) return;
-    let col = cols.find(c => c.name.toLowerCase() === name.toLowerCase());
+    let col = collections.find(c => c.name.toLowerCase() === name.toLowerCase());
     if (!col) {
       const cr = await fetch(`${API}/api/collections`, {
         method: 'POST', headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ name }),
       });
-      if (!cr.ok) return;
+      if (!cr.ok) { showToast('Error'); return; }
       col = await cr.json();
     }
-    await fetch(`${API}/api/collection/${col!.id}/add`, {
+    const ar = await fetch(`${API}/api/collection/${col!.id}/add`, {
       method: 'POST', headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ entry_id: entryId }),
     });
+    setColOpen(false);
+    showToast(ar.ok ? `Added to ${col!.name}` : 'Error');
   };
 
   const doToggleStar = async (id: string) => {
@@ -518,7 +541,7 @@ export default function App() {
                     ★
                   </button>
                   <button
-                    onClick={(e) => { e.stopPropagation(); addToCol(entry.id); }}
+                    onClick={(e) => { e.stopPropagation(); openCollections(entry.id); }}
                     className="shrink-0 mt-0.5 text-xs text-muted-foreground/25 hover:text-muted-foreground transition-colors"
                     title="Add to collection"
                   >
@@ -556,7 +579,7 @@ export default function App() {
       )}
 
       {/* Detail dialog */}
-      <Dialog open={!!detail} onOpenChange={(open) => { if (!open) { setDetail(null); setDetailContent(null); setRelated(null); } }}>
+      <Dialog open={!!detail} onOpenChange={(open) => { if (!open) { setDetail(null); setDetailContent(null); setRelated(null); setConnectFor(null); } }}>
         <DialogContent className="max-w-[95vw] w-[95vw] h-[90vh] max-h-[90vh] p-0 gap-0 flex flex-col overflow-hidden">
           {detail && (
             <>
@@ -676,7 +699,7 @@ export default function App() {
                   <h4 className="text-xs font-medium text-muted-foreground mb-2">Related</h4>
                   <div className="flex flex-col gap-1.5">
                     {related.map(r => (
-                      <div key={r.id} className="flex items-center gap-2 group">
+                      <div key={r.id} className="relative flex items-center gap-2 group">
                         <a
                           href="#"
                           onClick={(e) => { e.preventDefault(); openDetail(r); }}
@@ -685,25 +708,46 @@ export default function App() {
                           {r.title}
                         </a>
                         <button
-                          onClick={async (e) => {
+                          onClick={(e) => {
                             e.preventDefault(); e.stopPropagation();
-                            const kind = prompt('Connect as (references / supports / contradicts):', 'references');
-                            if (!kind) return;
-                            try {
-                              await fetch(`${API}/api/connections`, {
-                                method: 'POST', headers: { 'Content-Type': 'application/json' },
-                                body: JSON.stringify({ from: detail.id, to: r.id, kind }),
-                              });
-                              const rr = await fetch(`${API}/api/entry/${detail.id}/connections`);
-                              if (rr.ok) setConnections((await rr.json()).connections || []);
-                              showToast('Connected');
-                            } catch { showToast('Error'); }
+                            setConnectFor(connectFor === r.id ? null : r.id);
                           }}
-                          className="text-muted-foreground/30 hover:text-primary transition-colors text-xs opacity-0 group-hover:opacity-100"
-                          title="Connect"
+                          className="text-muted-foreground/40 hover:text-primary transition-colors text-xs"
+                          title="Connect this entry to that one"
                         >
                           🔗
                         </button>
+                        {connectFor === r.id && (
+                          <>
+                            {/* click anywhere else to dismiss */}
+                            <div className="fixed inset-0 z-10" onClick={() => setConnectFor(null)} />
+                            <div className="absolute right-0 top-6 z-20 w-36 rounded-md border bg-popover p-1 shadow-md">
+                              <p className="px-2 py-1 text-[10px] uppercase tracking-wide text-muted-foreground/60">
+                                Connect as
+                              </p>
+                              {CONNECTION_KINDS.map(k => (
+                                <button
+                                  key={k.value}
+                                  onClick={async () => {
+                                    setConnectFor(null);
+                                    try {
+                                      await fetch(`${API}/api/connections`, {
+                                        method: 'POST', headers: { 'Content-Type': 'application/json' },
+                                        body: JSON.stringify({ from: detail.id, to: r.id, kind: k.value }),
+                                      });
+                                      const rr = await fetch(`${API}/api/entry/${detail.id}/connections`);
+                                      if (rr.ok) setConnections((await rr.json()).connections || []);
+                                      showToast(`Connected: ${k.label}`);
+                                    } catch { showToast('Error'); }
+                                  }}
+                                  className="block w-full rounded px-2 py-1 text-left text-xs hover:bg-accent hover:text-accent-foreground"
+                                >
+                                  {k.label}
+                                </button>
+                              ))}
+                            </div>
+                          </>
+                        )}
                       </div>
                     ))}
                   </div>
@@ -718,6 +762,43 @@ export default function App() {
               </aside>
               </div>
             </>
+          )}
+        </DialogContent>
+      </Dialog>
+
+      {/* Collection picker — replaces a native prompt() */}
+      <Dialog open={colOpen} onOpenChange={setColOpen}>
+        <DialogContent className="max-w-md">
+          <DialogHeader>
+            <DialogTitle className="pr-6">Add to collection</DialogTitle>
+          </DialogHeader>
+          <form
+            className="flex gap-2"
+            onSubmit={(e) => { e.preventDefault(); if (colFor) addToCollection(colFor, colName); }}
+          >
+            <Input
+              autoFocus
+              value={colName}
+              onChange={(e) => setColName(e.target.value)}
+              placeholder="New or existing collection"
+            />
+            <Button type="submit" disabled={!colName.trim()}>Add</Button>
+          </form>
+          {collections.length > 0 && (
+            <div className="mt-1">
+              <p className="text-xs text-muted-foreground mb-2">Existing</p>
+              <div className="flex flex-wrap gap-2">
+                {collections.map(c => (
+                  <button
+                    key={c.id}
+                    onClick={() => { if (colFor) addToCollection(colFor, c.name); }}
+                    className="rounded-full border px-3 py-1 text-xs hover:bg-accent hover:text-accent-foreground transition-colors"
+                  >
+                    {c.name} <span className="text-muted-foreground/60">{c.count}</span>
+                  </button>
+                ))}
+              </div>
+            </div>
           )}
         </DialogContent>
       </Dialog>
