@@ -285,11 +285,22 @@ pub async fn import_file(config: &pliny::config::Config, path: &str, dry_run: bo
 
     // Leave the failures somewhere they can be retried from, rather than only
     // in a log line that scrolls away.
+    //
+    // One file per run. A fixed name meant each run destroyed the previous
+    // run's list: re-running the Reddit retry erased the 17 failures still
+    // outstanding from the original import — while printing "Re-run with that
+    // file to retry only those."
     if !stats.failed.is_empty() {
-        let retry = config.data_dir.join("import-failed.txt");
-        if std::fs::write(&retry, stats.failed.join("\n") + "\n").is_ok() {
-            println!("  Failed URLs written to: {}", retry.display());
-            println!("  Re-run with that file to retry only those.");
+        let stamp = chrono::Utc::now().format("%Y%m%d-%H%M%S");
+        let retry = config.data_dir.join(format!("import-failed-{stamp}.txt"));
+        match std::fs::write(&retry, stats.failed.join("\n") + "\n") {
+            Ok(()) => {
+                println!("  Failed URLs written to: {}", retry.display());
+                println!("  Re-run with that file to retry only those.");
+            }
+            // Reporting nothing here loses the retry list entirely, and the run
+            // still looks clean.
+            Err(e) => eprintln!("  Could not write the retry list {}: {e}", retry.display()),
         }
     }
 
