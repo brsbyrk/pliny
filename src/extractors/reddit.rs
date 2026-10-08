@@ -57,10 +57,15 @@ impl Extractor for RedditExtractor {
         let mut canonical = if extract_post_id(url).is_some() {
             url.clone()
         } else {
-            match browser_get(client, url.as_str()).send().await {
-                Ok(resp) => resp.url().clone(),
-                Err(_) => return Ok(None),
+            // A /s/ share link names no post, so it must be followed. The STATUS
+            // matters: a throttled resolution leaves us on the share URL, whose
+            // feed does not exist, and that then reads as "no content" — turning
+            // a temporary rate limit into a permanent empty entry.
+            let resp = browser_get(client, url.as_str()).send().await?;
+            if !resp.status().is_success() {
+                return super::failed_fetch(url.as_str(), resp.status());
             }
+            resp.url().clone()
         };
         // The share redirect carries tracking parameters. Store the clean post
         // URL so the same post saved twice deduplicates.
@@ -69,7 +74,7 @@ impl Extractor for RedditExtractor {
 
         let resp = browser_get(client, &rss_url(&canonical)).send().await?;
         if !resp.status().is_success() {
-            return Ok(None);
+            return super::failed_fetch(&rss_url(&canonical), resp.status());
         }
         let body = resp.bytes().await?;
 

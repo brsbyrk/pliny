@@ -33,9 +33,10 @@ impl Extractor for XExtractor {
 
         // A deleted post answers 404 — but with a full HTML page that still
         // carries og: tags ("Post Not Found - X | 404 Error"). Reading the body
-        // unchecked stored that error page as if it were the tweet.
+        // unchecked stored that error page as if it were the tweet. A throttle,
+        // though, is temporary and must be retried, not stored as empty.
         if !response.status().is_success() {
-            return Ok(None);
+            return super::failed_fetch(url.as_str(), response.status());
         }
 
         let html = response.text().await?;

@@ -20,9 +20,10 @@ impl Extractor for WebExtractor {
     async fn extract(&self, client: &reqwest::Client, url: &Url) -> Result<Option<Entry>> {
         let response = client.get(url.as_str()).send().await?;
 
-        // Reject non-success status codes
+        // A page that failed to load must NOT read as "no content": a throttle
+        // or a server error would then be stored as an empty entry.
         if !response.status().is_success() {
-            return Ok(None);
+            return super::failed_fetch(url.as_str(), response.status());
         }
 
         // Reject non-HTML content
