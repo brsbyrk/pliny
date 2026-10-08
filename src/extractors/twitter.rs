@@ -71,7 +71,7 @@ impl Extractor for XExtractor {
             .unwrap_or("Untitled");
 
         let title = if let Some(author) = &author {
-            format!("{author}: {}", &text[..text.len().min(60)])
+            format!("{author}: {}", crate::core::truncate_chars(&text, 60))
         } else {
             og_title.to_string()
         };
@@ -137,7 +137,7 @@ impl Extractor for XExtractor {
         // Enrich title with author info
         let author_name = &tweet.author.name;
         let screen_name = &tweet.author.screen_name;
-        entry.title = format!("{author_name} (@{screen_name}): {}", &tweet.text[..tweet.text.len().min(60)]);
+        entry.title = format!("{author_name} (@{screen_name}): {}", crate::core::truncate_chars(&tweet.text, 60));
 
         // Build enriched content
         let mut content = format!("{author_name} (@{screen_name}):\n\n{}\n", tweet.text);

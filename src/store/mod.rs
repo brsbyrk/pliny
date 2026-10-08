@@ -36,16 +36,19 @@ impl Store {
 
     pub fn insert(&self, entry: &crate::core::Entry) -> Result<bool> {
         let conn = self.conn();
-        let exists: bool = if entry.source_url.is_empty() {
-            // Notes have no source_url — dedup by content hash instead
-            false // Always allow notes (content variation ensures uniqueness)
-        } else {
-            conn.query_row(
-                "SELECT COUNT(*) > 0 FROM entries WHERE source_url = ?1",
-                rusqlite::params![entry.source_url],
-                |r| r.get(0),
-            )?
-        };
+        // Deduplicate on the primary key AND on the source URL.
+        //
+        // The id is the primary key, so an insert that skips this check fails
+        // hard. Keying on the URL alone let two rows with the same id — the
+        // same post shared twice with different tracking suffixes — reach the
+        // INSERT, where the key rejected one and the importer counted it as an
+        // error rather than a duplicate.
+        let exists: bool = conn.query_row(
+            "SELECT COUNT(*) > 0 FROM entries
+             WHERE id = ?1 OR (source_url <> '' AND source_url = ?2)",
+            rusqlite::params![entry.id.to_string(), entry.source_url],
+            |r| r.get(0),
+        )?;
         if exists { return Ok(false); }
         conn.execute(
             "INSERT INTO entries (id, source_url, title, content, source_type, tags, created_at, modified_at, author, derived_from, confidence)
@@ -568,6 +571,30 @@ mod tests {
 
         let hits = store.search_vec(&[1.0, 0.0, 0.0, 0.0], 10).unwrap();
         assert!(hits.is_empty(), "wrong-dimension vectors must not match");
+    }
+
+    /// The primary key is `id`, so dedup must check it. Keying on the URL alone
+    /// let the same post shared twice under different tracking suffixes reach
+    /// the INSERT, where the key rejected it — and the importer counted that as
+    /// an error rather than a duplicate.
+    #[test]
+    fn same_id_with_a_different_url_is_a_duplicate_not_an_error() {
+        let store = Store::open_in_memory().unwrap();
+        let a = Entry::captured(
+            EntryId("x-com-alice-status-1".into()),
+            "https://x.com/alice/status/1?t=aaa".into(),
+            "T".into(),
+            "body".into(),
+            SourceType::X,
+            Vec::new(),
+        );
+        let mut b = a.clone();
+        b.source_url = "https://x.com/alice/status/1?t=bbb".into();
+        b.title = "T (shared again)".into();
+
+        assert!(store.insert(&a).unwrap(), "first insert must store");
+        assert!(!store.insert(&b).unwrap(), "the same id must report a duplicate");
+        assert_eq!(store.count().unwrap(), 1, "and must not have stored a second row");
     }
 
     /// Fusion must RECALL, not only re-rank. A semantic hit with no keyword

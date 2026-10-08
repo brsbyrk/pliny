@@ -98,7 +98,7 @@ pub async fn search(config: &pliny::config::Config, query: &str) -> Result<()> {
     println!("{} result(s) for: {query}\n", results.len());
     for r in &results {
         println!("  [{}] {}", r.source_type, r.title);
-        println!("    {}…\n", &r.snippet[..r.snippet.len().min(120)]);
+        println!("    {}…\n", pliny::core::truncate_chars(&r.snippet, 120));
     }
 
     Ok(())

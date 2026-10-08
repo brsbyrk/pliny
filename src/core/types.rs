@@ -80,6 +80,22 @@ impl EntryId {
     }
 }
 
+/// Truncate to at most `max` bytes without splitting a character.
+///
+/// Slicing a `&str` at a fixed byte offset panics when that offset lands inside
+/// a multi-byte character — one tweet containing `𝚝` killed an entire import
+/// run. Every "take the first N" on user text must go through this.
+pub fn truncate_chars(s: &str, max: usize) -> &str {
+    if s.len() <= max {
+        return s;
+    }
+    let mut end = max;
+    while end > 0 && !s.is_char_boundary(end) {
+        end -= 1;
+    }
+    &s[..end]
+}
+
 /// Host + path, lowercased, without query or fragment.
 fn normalize_url(url: &str) -> String {
     match url::Url::parse(url) {
@@ -334,5 +350,24 @@ mod tests {
         let a = EntryId::from_url("https://www.reddit.com/r/rust/comments/abc/post/");
         let b = EntryId::from_url("https://reddit.com/r/rust/comments/abc/post");
         assert_eq!(a.0, b.0);
+    }
+
+    /// A fixed byte offset lands inside a multi-byte character and panics.
+    /// One tweet containing `𝚝` killed a 2812-link import run this way.
+    #[test]
+    fn truncate_never_splits_a_character() {
+        // '𝚝' is 4 bytes; a naive &s[..60] cuts through it.
+        let text = format!("{}𝚝{}", "a".repeat(58), "b".repeat(20));
+        let cut = truncate_chars(&text, 60);
+        assert!(cut.len() <= 60);
+        assert_eq!(cut, "a".repeat(58), "must stop before the 4-byte character");
+
+        // Every prefix boundary must be safe, whatever the offset.
+        let mixed = "a𝚝b🙂c🦀d";
+        for max in 0..mixed.len() + 4 {
+            let _ = truncate_chars(mixed, max); // must not panic
+        }
+        assert_eq!(truncate_chars("short", 60), "short");
+        assert_eq!(truncate_chars("", 10), "");
     }
 }
