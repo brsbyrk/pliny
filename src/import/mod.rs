@@ -14,6 +14,7 @@ enum Format {
     Pocket,    // Pocket HTML export
     Raindrop,  // Raindrop CSV export
     WhatsApp,  // WhatsApp chat export (.txt)
+    UrlList,   // One bare URL per line
 }
 
 /// A parsed URL from an import file.
@@ -39,6 +40,7 @@ pub fn parse(path: &Path) -> Result<Vec<ImportedLink>> {
         Format::Pocket => parse_pocket(&content),
         Format::Raindrop => parse_raindrop(&content),
         Format::WhatsApp => parse_whatsapp(&content),
+        Format::UrlList => parse_url_list(&content),
     };
 
     Ok(links)
@@ -64,11 +66,66 @@ fn detect_format(path: &Path, content: &str) -> Format {
         return Format::Bookmarks;
     }
 
+    // A plain list of URLs, one per line. The importer writes its OWN failure
+    // list in this format, so it must be able to read it back: the documented
+    // recovery is "re-run with that file", and with no branch for it that
+    // re-run imported nothing at all — silently, reporting success.
+    if is_url_list(content) {
+        return Format::UrlList;
+    }
+
     // Fallback: check extension
     match path.extension().and_then(|e| e.to_str()) {
         Some("csv") => Format::Raindrop,
         _ => Format::Bookmarks,
     }
+}
+
+/// True when the file is mostly bare URLs and no other format claimed it.
+///
+/// Half the meaningful lines must open with a scheme, which keeps a stray URL in
+/// a prose file from being read as a list.
+fn is_url_list(content: &str) -> bool {
+    let mut lines = 0usize;
+    let mut urls = 0usize;
+    for line in content.lines() {
+        let line = line.trim();
+        if line.is_empty() || line.starts_with('#') {
+            continue;
+        }
+        lines += 1;
+        let first = line.split_whitespace().next().unwrap_or("");
+        if first.starts_with("http://") || first.starts_with("https://") {
+            urls += 1;
+        }
+    }
+    lines > 0 && urls * 2 >= lines
+}
+
+/// One bare URL per line, `#` for comments.
+///
+/// The first whitespace-separated token is the URL; the rest of the line, if
+/// any, is the title. This is the format `import-failed.txt` is written in.
+fn parse_url_list(content: &str) -> Vec<ImportedLink> {
+    let mut links = Vec::new();
+    for line in content.lines() {
+        let line = line.trim();
+        if line.is_empty() || line.starts_with('#') {
+            continue;
+        }
+        let mut parts = line.splitn(2, char::is_whitespace);
+        let url = parts.next().unwrap_or("").trim();
+        if !url.starts_with("http://") && !url.starts_with("https://") {
+            continue;
+        }
+        links.push(ImportedLink {
+            url: url.to_string(),
+            title: parts.next().unwrap_or("").trim().to_string(),
+            tags: Vec::new(),
+            created_at: None,
+        });
+    }
+    links
 }
 
 /// Parse Netscape HTML bookmarks (Chrome, Firefox, Safari).
@@ -604,5 +661,48 @@ mod tests {
         let content = "url,title,tags\nhttps://x.com,X,\"tech\"";
         let format = detect_format(Path::new("export.csv"), content);
         assert!(matches!(format, Format::Raindrop));
+    }
+
+    /// The importer writes its own failure list as bare URLs and tells the user
+    /// to re-run with it. Before this format existed that re-run found ZERO
+    /// links and still reported success — the tool advertised a recovery path
+    /// that did nothing.
+    #[test]
+    fn detect_format_url_list() {
+        let content = "https://reddit.com/r/algotrading/s/LfNQTdTMsl\n\
+                       https://x.com/foo/status/1\n\
+                       # a comment\n";
+        assert!(matches!(
+            detect_format(Path::new("import-failed.txt"), content),
+            Format::UrlList
+        ));
+        let links = parse_url_list(content);
+        assert_eq!(links.len(), 2, "both URLs read, the comment skipped");
+        assert_eq!(links[0].url, "https://reddit.com/r/algotrading/s/LfNQTdTMsl");
+    }
+
+    /// Whatever the failure-list writer emits must parse back, or the retry
+    /// silently does nothing.
+    #[test]
+    fn the_failure_list_round_trips() {
+        let written = "https://a.example/x\nhttps://b.example/y\n";
+        assert!(matches!(
+            detect_format(Path::new("import-failed.txt"), written),
+            Format::UrlList
+        ));
+        assert_eq!(parse_url_list(written).len(), 2);
+    }
+
+    /// A URL inside prose must not turn a document into a link list.
+    #[test]
+    fn prose_is_not_mistaken_for_a_url_list() {
+        let content = "I read this https://example.com/article today and it\n\
+                       was very good. The author argues that memory\n\
+                       is not a store but a reconstruction.";
+        assert!(!is_url_list(content));
+        assert!(matches!(
+            detect_format(Path::new("notes.txt"), content),
+            Format::Bookmarks
+        ));
     }
 }
