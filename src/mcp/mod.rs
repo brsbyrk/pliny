@@ -285,7 +285,8 @@ impl McpServer {
             .map(|s| s.to_string())
             .unwrap_or_else(|| text.chars().take(60).collect());
 
-        let id = crate::core::EntryId(format!("note-{}", chrono::Utc::now().timestamp()));
+        // Unique per write, not per second. See EntryId::authored.
+        let id = crate::core::EntryId::authored("note", &title, text);
         let entry = crate::core::Entry::captured(
             id.clone(),
             String::new(),
@@ -361,7 +362,9 @@ impl McpServer {
             .collect();
         let confidence = args.get("confidence").and_then(|c| c.as_f64()).unwrap_or(0.7) as f32;
 
-        let id = crate::core::EntryId(format!("synth-{}", chrono::Utc::now().timestamp()));
+        // Same reason as `note`: a per-second id collapses several insights
+        // written in one turn into one entry.
+        let id = crate::core::EntryId::authored("synth", title, content);
         let entry = crate::core::Entry::synthesized(
             id.clone(),
             title.to_string(),

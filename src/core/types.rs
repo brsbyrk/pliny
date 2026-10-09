@@ -60,6 +60,30 @@ impl SourceType {
 pub struct EntryId(pub String);
 
 impl EntryId {
+    /// An id for content the system authors itself — a note, a synthesized
+    /// insight.
+    ///
+    /// It must be unique per write. A seconds-resolution timestamp is not: five
+    /// notes written in the same second all received `note-1791578696`, the
+    /// store correctly reported four of them as duplicates, and the tool still
+    /// answered "Note saved" for each. The base kept one and the caller believed
+    /// it had five.
+    ///
+    /// Millisecond resolution plus a hash of the content makes two genuinely
+    /// identical writes in the same millisecond deduplicate, and every distinct
+    /// write unique.
+    pub fn authored(prefix: &str, title: &str, body: &str) -> Self {
+        let mut hasher = std::collections::hash_map::DefaultHasher::new();
+        std::hash::Hash::hash(title, &mut hasher);
+        std::hash::Hash::hash(body, &mut hasher);
+        let digest = std::hash::Hasher::finish(&hasher) as u32;
+        let millis = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .map(|d| d.as_millis())
+            .unwrap_or(0);
+        EntryId(format!("{prefix}-{millis}-{digest:08x}"))
+    }
+
     /// A stable, collision-free id derived from a URL.
     ///
     /// Ids must come from the URL, never the title. Two posts by one author can
@@ -369,5 +393,44 @@ mod tests {
         }
         assert_eq!(truncate_chars("short", 60), "short");
         assert_eq!(truncate_chars("", 10), "");
+    }
+
+    /// The measured defect: five DIFFERENT notes written inside one second all
+    /// received `note-1791578696`. The store kept one, correctly reported the
+    /// other four as duplicates, and the tool answered "Note saved" five times —
+    /// so four notes were lost and the caller was told otherwise.
+    #[test]
+    fn authored_ids_are_unique_per_write() {
+        let mut seen = std::collections::HashSet::new();
+        for n in 0..500 {
+            let id = EntryId::authored("note", "Shared title", &format!("body {n}"));
+            assert!(seen.insert(id.0.clone()), "collision on distinct content: {}", id.0);
+        }
+    }
+
+    /// Different content must never share an id, however fast it is written.
+    #[test]
+    fn authored_ids_separate_different_content() {
+        let digest = |s: String| s.rsplit('-').next().unwrap().to_string();
+        assert_ne!(
+            digest(EntryId::authored("note", "T", "body one").0),
+            digest(EntryId::authored("note", "T", "body two").0)
+        );
+        assert_ne!(
+            digest(EntryId::authored("note", "T one", "body").0),
+            digest(EntryId::authored("note", "T two", "body").0)
+        );
+    }
+
+    /// The flip side: identical content still carries the same digest, so a
+    /// genuine repeat is recognised rather than duplicated. That is only true
+    /// because the content is part of the id.
+    #[test]
+    fn authored_ids_agree_for_identical_content() {
+        let digest = |s: String| s.rsplit('-').next().unwrap().to_string();
+        assert_eq!(
+            digest(EntryId::authored("note", "T", "B").0),
+            digest(EntryId::authored("note", "T", "B").0)
+        );
     }
 }

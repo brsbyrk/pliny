@@ -319,19 +319,13 @@ pub async fn note(config: &pliny::config::Config, content: &str, title: Option<&
                 .chars().take(80).collect()
         });
 
-    let slug = title
-        .to_lowercase()
-        .chars()
-        .filter(|c| c.is_alphanumeric() || c.is_whitespace() || *c == '-')
-        .collect::<String>()
-        .split_whitespace()
-        .collect::<Vec<_>>()
-        .join("-");
-
-    let id = format!("note-{}-{}", slug, &chrono::Utc::now().timestamp() % 100000);
-
+    // Ids must be unique per write. The old form embedded a slug plus a timestamp
+    // taken modulo 100000 — a window that repeats every ~27 hours — so two notes
+    // sharing a title inside one window collided on the primary key and the second
+    // was reported as a duplicate. See EntryId::authored, which also makes the
+    // slug computation above unnecessary.
     let entry = Entry::captured(
-        EntryId(id),
+        EntryId::authored("note", &title, content),
         String::new(),
         title,
         content.to_string(),
