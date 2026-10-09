@@ -583,7 +583,6 @@ pub fn store_entry(
 
 #[cfg(test)]
 mod tests {
-    #![allow(clippy::unwrap_used, clippy::panic)]
 
     use super::*;
     use crate::core::{Entry, EntryId, SourceType};

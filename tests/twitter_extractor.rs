@@ -1,4 +1,4 @@
-#![allow(clippy::unwrap_used, clippy::panic)]
+#![allow(clippy::unwrap_used, clippy::panic, reason = "a test may panic; a failing assertion is the point")]
 //! Integration tests for the X/Twitter extractor.
 //!
 //! Tests the og:meta primary extraction and fxtwitter enrichment.

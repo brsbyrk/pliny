@@ -1,3 +1,11 @@
+#![cfg_attr(
+    test,
+    allow(
+        clippy::unwrap_used,
+        clippy::panic,
+        reason = "a test may panic; a failing assertion is the point"
+    )
+)]
 //! Pliny — personal knowledge engine.
 //!
 //! Capture anything, search everything. Single binary.

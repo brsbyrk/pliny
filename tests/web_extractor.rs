@@ -1,4 +1,4 @@
-#![allow(clippy::unwrap_used, clippy::panic)]
+#![allow(clippy::unwrap_used, clippy::panic, reason = "a test may panic; a failing assertion is the point")]
 //! Tests for the web extractor (readability-based HTML extraction).
 
 use httpmock::prelude::*;

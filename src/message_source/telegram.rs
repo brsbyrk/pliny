@@ -51,9 +51,13 @@ struct TgEntity {
     #[serde(rename = "type")]
     kind: String,
     url: Option<String>,
-    #[allow(dead_code)]
+    /// Byte offset of the entity, per the Telegram wire shape. Deserialised but
+    /// not read: Pliny needs only the kind and the URL.
+    #[allow(dead_code, reason = "mirrors the Telegram wire shape; unread")]
     offset: i64,
-    #[allow(dead_code)]
+    /// Length in bytes of the entity, per the Telegram wire shape. Deserialised
+    /// but not read.
+    #[allow(dead_code, reason = "mirrors the Telegram wire shape; unread")]
     length: i64,
 }
 
