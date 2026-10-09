@@ -47,8 +47,10 @@ impl Extractor for YouTubeExtractor {
             oembed_desc = if transcript.is_some() {
                 String::new()
             } else {
-                format!("Description: {}\n\n[No transcript available]", 
-                    oembed.description.as_deref().unwrap_or("(no description)"))
+                format!(
+                    "Description: {}\n\n[No transcript available]",
+                    oembed.description.as_deref().unwrap_or("(no description)")
+                )
             }
         );
 
@@ -91,7 +93,11 @@ fn extract_video_id(url: &Url) -> Option<String> {
 
     // youtu.be/{id}
     if host.contains("youtu.be") {
-        return url.path().trim_start_matches('/').split('?').next()
+        return url
+            .path()
+            .trim_start_matches('/')
+            .split('?')
+            .next()
             .filter(|s| !s.is_empty() && s.len() >= 11)
             .map(|s| s.to_string());
     }
@@ -103,7 +109,10 @@ fn extract_video_id(url: &Url) -> Option<String> {
 
         // /shorts/{id}
         if path.starts_with("/shorts/") {
-            return path.trim_start_matches("/shorts/").split('/').next()
+            return path
+                .trim_start_matches("/shorts/")
+                .split('/')
+                .next()
                 .filter(|s| !s.is_empty())
                 .map(|s| s.to_string());
         }
@@ -123,16 +132,16 @@ fn extract_video_id(url: &Url) -> Option<String> {
 
 async fn fetch_transcript(client: &reqwest::Client, video_id: &str) -> Option<String> {
     // YouTube's timedtext API for auto-generated English captions
-    let url = format!(
-        "https://www.youtube.com/watch?v={video_id}"
-    );
+    let url = format!("https://www.youtube.com/watch?v={video_id}");
 
     // Fetch the watch page to find the caption track URL. Check the status:
     // a missing video answers 404 with an error page, not a player response.
     let page = client
         .get(&url)
         .header("User-Agent", USER_AGENT)
-        .send().await.ok()?;
+        .send()
+        .await
+        .ok()?;
     if !page.status().is_success() {
         return None;
     }
@@ -147,7 +156,9 @@ async fn fetch_transcript(client: &reqwest::Client, video_id: &str) -> Option<St
     let captions = client
         .get(&caption_url)
         .header("User-Agent", USER_AGENT)
-        .send().await.ok()?;
+        .send()
+        .await
+        .ok()?;
     if !captions.status().is_success() {
         return None;
     }
@@ -167,8 +178,7 @@ fn extract_caption_url(html: &str) -> Option<String> {
     let slice = &html[start..];
 
     // Find the closing marker
-    let end = slice.find(";</script>")
-        .or_else(|| slice.find("};var "))?;
+    let end = slice.find(";</script>").or_else(|| slice.find("};var "))?;
     let json_str = &slice[..end];
 
     // Parse the full JSON structure

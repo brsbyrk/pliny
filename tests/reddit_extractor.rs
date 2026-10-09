@@ -56,8 +56,7 @@ async fn extract_post_with_comments() {
     let server = MockServer::start();
 
     let _mock = server.mock(|when, then| {
-        when.method(GET)
-            .path("/comments/abc123.json");
+        when.method(GET).path("/comments/abc123.json");
         then.status(200)
             .header("content-type", "application/json")
             .body(reddit_json_response(

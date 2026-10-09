@@ -29,8 +29,7 @@ async fn extract_tweet_via_og_meta() {
     let server = MockServer::start();
 
     let tweet_mock = server.mock(|when, then| {
-        when.method(GET)
-            .path("/karpathy/status/1234567890");
+        when.method(GET).path("/karpathy/status/1234567890");
         then.status(200)
             .header("content-type", "text/html")
             .body(tweet_page_html(
@@ -59,10 +58,7 @@ async fn extract_unavailable_tweet_returns_none() {
         when.method(GET).path("/user/status/999");
         then.status(200)
             .header("content-type", "text/html")
-            .body(tweet_page_html(
-                "This Tweet is unavailable",
-                "X",
-            ));
+            .body(tweet_page_html("This Tweet is unavailable", "X"));
     });
 
     let url = Url::parse(&server.url("/user/status/999")).unwrap();

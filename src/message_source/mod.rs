@@ -18,8 +18,8 @@ pub trait MessageSource: Send + Sync {
 
 mod telegram;
 
-use std::sync::Arc;
 use crate::store::Store;
+use std::sync::Arc;
 
 /// Start all configured message sources as background tasks.
 ///

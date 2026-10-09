@@ -2,6 +2,7 @@
 //!
 //! Capture anything, search everything. Single binary.
 
+pub mod backup;
 pub mod config;
 pub mod core;
 pub mod extractors;
@@ -13,4 +14,3 @@ pub mod search;
 pub mod server;
 pub mod setup;
 pub mod store;
-pub mod backup;

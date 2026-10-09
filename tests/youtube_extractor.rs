@@ -9,7 +9,9 @@ use pliny::extractors::YouTubeExtractor;
 #[tokio::test]
 async fn can_handle_youtube_urls() {
     let extractor = YouTubeExtractor;
-    assert!(extractor.can_handle(&Url::parse("https://www.youtube.com/watch?v=dQw4w9WgXcQ").unwrap()));
+    assert!(
+        extractor.can_handle(&Url::parse("https://www.youtube.com/watch?v=dQw4w9WgXcQ").unwrap())
+    );
     assert!(extractor.can_handle(&Url::parse("https://youtu.be/dQw4w9WgXcQ").unwrap()));
     assert!(extractor.can_handle(&Url::parse("https://www.youtube.com/shorts/abc123").unwrap()));
 }

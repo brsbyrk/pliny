@@ -126,7 +126,11 @@ fn normalize_url(url: &str) -> String {
         Ok(mut u) => {
             u.set_query(None);
             u.set_fragment(None);
-            let host = u.host_str().unwrap_or("").trim_start_matches("www.").to_lowercase();
+            let host = u
+                .host_str()
+                .unwrap_or("")
+                .trim_start_matches("www.")
+                .to_lowercase();
             let path = u.path().trim_end_matches('/');
             format!("{host}{path}")
         }
@@ -141,9 +145,17 @@ fn slug_bounded(text: &str, max: usize) -> String {
         .chars()
         .map(|c| if c.is_alphanumeric() { c } else { '-' })
         .collect();
-    let slug = slug.split('-').filter(|s| !s.is_empty()).collect::<Vec<_>>().join("-");
+    let slug = slug
+        .split('-')
+        .filter(|s| !s.is_empty())
+        .collect::<Vec<_>>()
+        .join("-");
     if slug.len() <= max {
-        return if slug.is_empty() { "entry".to_string() } else { slug };
+        return if slug.is_empty() {
+            "entry".to_string()
+        } else {
+            slug
+        };
     }
     let cut = &slug[..max];
     match cut.rfind('-') {
@@ -334,13 +346,21 @@ mod tests {
     #[test]
     fn author_roundtrip() {
         assert_eq!(Author::from_wire("human"), Author::Human);
-        assert_eq!(Author::from_wire("agent:claude"), Author::Agent("claude".into()));
+        assert_eq!(
+            Author::from_wire("agent:claude"),
+            Author::Agent("claude".into())
+        );
         assert_eq!(Author::Agent("x".into()).as_str(), "agent:x");
     }
 
     #[test]
     fn connection_kind_roundtrip() {
-        for k in [ConnectionKind::Supports, ConnectionKind::Contradicts, ConnectionKind::References, ConnectionKind::DerivedFrom] {
+        for k in [
+            ConnectionKind::Supports,
+            ConnectionKind::Contradicts,
+            ConnectionKind::References,
+            ConnectionKind::DerivedFrom,
+        ] {
             assert_eq!(ConnectionKind::from_wire(k.as_str()), Some(k));
         }
         assert_eq!(ConnectionKind::from_wire("bogus"), None);
@@ -404,7 +424,11 @@ mod tests {
         let mut seen = std::collections::HashSet::new();
         for n in 0..500 {
             let id = EntryId::authored("note", "Shared title", &format!("body {n}"));
-            assert!(seen.insert(id.0.clone()), "collision on distinct content: {}", id.0);
+            assert!(
+                seen.insert(id.0.clone()),
+                "collision on distinct content: {}",
+                id.0
+            );
         }
     }
 

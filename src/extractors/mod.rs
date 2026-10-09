@@ -77,10 +77,7 @@ pub async fn extract(client: &reqwest::Client, url_str: &str) -> Result<Option<E
 
             // Best-effort enrichment — never fails the whole pipeline.
             if let Err(e) = ext.enrich(client, &mut entry).await {
-                tracing::warn!(
-                    "[{}] enrichment failed (non-fatal): {e}",
-                    ext.name()
-                );
+                tracing::warn!("[{}] enrichment failed (non-fatal): {e}", ext.name());
             }
 
             return Ok(Some(entry));

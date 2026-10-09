@@ -37,7 +37,8 @@ impl Extractor for GitHubExtractor {
         }
 
         // Fallback: try master branch
-        let readme_url = format!("https://raw.githubusercontent.com/{owner}/{repo}/master/README.md");
+        let readme_url =
+            format!("https://raw.githubusercontent.com/{owner}/{repo}/master/README.md");
         if let Some(content) = fetch_text(client, &readme_url).await {
             return Ok(build_entry(&title, &content, url));
         }
@@ -112,9 +113,17 @@ fn parse_owner_repo(url: &Url) -> Option<(String, String)> {
 
     // Skip non-repo paths
     let skip_prefixes = [
-        "explore", "settings", "notifications", "marketplace",
-        "topics", "trending", "collections", "events", "sponsors",
-        "codespaces", "organizations",
+        "explore",
+        "settings",
+        "notifications",
+        "marketplace",
+        "topics",
+        "trending",
+        "collections",
+        "events",
+        "sponsors",
+        "codespaces",
+        "organizations",
     ];
     if skip_prefixes.contains(&segments[0]) {
         return None;
@@ -170,9 +179,9 @@ fn build_entry(title: &str, content: &str, url: &Url) -> Option<Entry> {
         source_type: SourceType::GitHub,
         tags: Vec::new(),
         created_at: chrono::Utc::now(),
-            author: Author::Human,
-            derived_from: Vec::new(),
-            confidence: 1.0,
+        author: Author::Human,
+        derived_from: Vec::new(),
+        confidence: 1.0,
     })
 }
 
@@ -228,5 +237,4 @@ mod tests {
         let url = Url::parse("https://github.com/settings/profile").unwrap();
         assert!(parse_owner_repo(&url).is_none());
     }
-
 }

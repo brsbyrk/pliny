@@ -9,7 +9,12 @@ const ARTICLE_HTML: &str = r#"<!DOCTYPE html>
 <html><head><title>Test Article</title></head>
 <body><article><p>This is a test article about Rust programming and async patterns.</p></article></body></html>"#;
 
-async fn req_json(app: &axum::Router, method: &str, uri: &str, body: Option<String>) -> (u16, serde_json::Value) {
+async fn req_json(
+    app: &axum::Router,
+    method: &str,
+    uri: &str,
+    body: Option<String>,
+) -> (u16, serde_json::Value) {
     let mut builder = axum::http::Request::builder().method(method).uri(uri);
     let req = if let Some(b) = body {
         builder = builder.header("content-type", "application/json");
@@ -19,7 +24,9 @@ async fn req_json(app: &axum::Router, method: &str, uri: &str, body: Option<Stri
     };
     let r = app.clone().oneshot(req).await.unwrap();
     let status = r.status().as_u16();
-    let bytes = axum::body::to_bytes(r.into_body(), usize::MAX).await.unwrap_or_default();
+    let bytes = axum::body::to_bytes(r.into_body(), usize::MAX)
+        .await
+        .unwrap_or_default();
     let json: serde_json::Value = serde_json::from_slice(&bytes).unwrap_or_default();
     (status, json)
 }
@@ -60,11 +67,19 @@ async fn ingest_web_url() {
     let server = MockServer::start();
     let m = server.mock(|when, then| {
         when.method(GET).path("/a");
-        then.status(200).header("content-type", "text/html").body(ARTICLE_HTML);
+        then.status(200)
+            .header("content-type", "text/html")
+            .body(ARTICLE_HTML);
     });
     let app = make_app();
     let url = format!("{}/a", server.base_url().trim_end_matches('/'));
-    let (s, j) = req_json(&app, "POST", "/api/ingest/add-url", Some(serde_json::json!({"url":url}).to_string())).await;
+    let (s, j) = req_json(
+        &app,
+        "POST",
+        "/api/ingest/add-url",
+        Some(serde_json::json!({"url":url}).to_string()),
+    )
+    .await;
     assert_eq!(s, 200);
     assert_eq!(j["status"], "ingested");
     m.assert();
@@ -75,7 +90,9 @@ async fn ingest_duplicate() {
     let server = MockServer::start();
     let _m = server.mock(|when, then| {
         when.method(GET).path("/dup");
-        then.status(200).header("content-type", "text/html").body(ARTICLE_HTML);
+        then.status(200)
+            .header("content-type", "text/html")
+            .body(ARTICLE_HTML);
     });
     let app = make_app();
     let url = format!("{}/dup", server.base_url().trim_end_matches('/'));

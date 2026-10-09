@@ -90,8 +90,16 @@ impl TelegramBot {
             "https://api.telegram.org/bot{}/getUpdates?timeout=10&offset={}",
             self.token, offset
         );
-        let resp = self.client.get(&url).send().await?.json::<TgResponse>().await?;
-        if !resp.ok { return Err(anyhow!("Telegram API returned ok=false")); }
+        let resp = self
+            .client
+            .get(&url)
+            .send()
+            .await?
+            .json::<TgResponse>()
+            .await?;
+        if !resp.ok {
+            return Err(anyhow!("Telegram API returned ok=false"));
+        }
 
         let updates = resp.result.unwrap_or_default();
         let count = updates.len();
@@ -114,7 +122,9 @@ impl TelegramBot {
 
         // Extract URLs from text and entities
         let urls: Vec<&str> = {
-            let entity_urls: Vec<&str> = msg.entities.iter()
+            let entity_urls: Vec<&str> = msg
+                .entities
+                .iter()
                 .filter(|e| e.kind == "url" || e.kind == "text_link")
                 .filter_map(|e| e.url.as_deref())
                 .collect();
@@ -165,13 +175,17 @@ impl TelegramBot {
                     let source = entry.source_type.as_str().to_string();
                     let inserted = self.insert(&entry);
                     if inserted {
-                        let _ = self.reply(&chat_id, &format!("Saved: {} [{}]", title, source)).await;
+                        let _ = self
+                            .reply(&chat_id, &format!("Saved: {} [{}]", title, source))
+                            .await;
                     } else {
                         let _ = self.reply(&chat_id, "Already saved.").await;
                     }
                 }
                 Ok(None) => {
-                    let _ = self.reply(&chat_id, &format!("Could not extract: {}", url)).await;
+                    let _ = self
+                        .reply(&chat_id, &format!("Could not extract: {}", url))
+                        .await;
                 }
                 Err(e) => {
                     let _ = self.reply(&chat_id, &format!("Error: {}", e)).await;
@@ -195,11 +209,9 @@ impl TelegramBot {
 
     /// Send a text reply.
     pub async fn reply(&self, chat_id: &str, text: &str) -> Result<()> {
-        let url = format!(
-            "https://api.telegram.org/bot{}/sendMessage",
-            self.token
-        );
-        let resp = self.client
+        let url = format!("https://api.telegram.org/bot{}/sendMessage", self.token);
+        let resp = self
+            .client
             .post(&url)
             .json(&serde_json::json!({
                 "chat_id": chat_id,

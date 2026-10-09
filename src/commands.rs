@@ -6,8 +6,8 @@ use anyhow::{Context, Result};
 pub fn reindex(config: &pliny::config::Config) -> Result<()> {
     let db_path = config.data_dir.join("pliny.db");
     let store = pliny::store::Store::open(&db_path)?;
-    let embedder = load_embedder()
-        .context("embedding model not found — run `pliny setup` first")?;
+    let embedder =
+        load_embedder().context("embedding model not found — run `pliny setup` first")?;
 
     let entries = store.entries_for_embedding()?;
     let total = entries.len();
@@ -45,9 +45,7 @@ fn insert_with_embedding(
 
 /// Ingest a single URL into the knowledge base.
 pub async fn ingest(config: &pliny::config::Config, url: &str) -> Result<()> {
-    let client = reqwest::Client::builder()
-        .user_agent("Pliny/0.1")
-        .build()?;
+    let client = reqwest::Client::builder().user_agent("Pliny/0.1").build()?;
 
     tracing::info!("Extracting: {url}");
 
@@ -66,7 +64,11 @@ pub async fn ingest(config: &pliny::config::Config, url: &str) -> Result<()> {
     let inserted = insert_with_embedding(&store, &embedder, &entry)?;
     tracing::info!(
         "{}: {} [{}] ({} chars)",
-        if inserted { "Ingested" } else { "Already saved" },
+        if inserted {
+            "Ingested"
+        } else {
+            "Already saved"
+        },
         entry.id,
         entry.source_type.as_str(),
         entry.content.len()
@@ -139,7 +141,13 @@ pub async fn stats(config: &pliny::config::Config) -> Result<()> {
     let max_label = s.by_source.keys().map(|k| k.len()).max().unwrap_or(0);
     for (source, count) in &s.by_source {
         let bar = "█".repeat(*count);
-        println!("    {:<width$}  {:>4}  {}", source, count, bar, width = max_label);
+        println!(
+            "    {:<width$}  {:>4}  {}",
+            source,
+            count,
+            bar,
+            width = max_label
+        );
     }
 
     if !s.top_tags.is_empty() {
@@ -172,7 +180,8 @@ pub async fn export_entries(
         store.list_starred()?
     } else if let Some(col_name) = collection {
         let cols = store.list_collections()?;
-        let col_id = cols.iter()
+        let col_id = cols
+            .iter()
             .find(|(_, name, _)| name.to_lowercase() == col_name.to_lowercase())
             .map(|(id, _, _)| id.clone());
         match col_id {
@@ -188,29 +197,47 @@ pub async fn export_entries(
 
     let mut md = String::new();
     md.push_str("# 📚 Pliny Reading List\n\n");
-    if starred { md.push_str("*(starred entries only)*\n\n"); }
-    if let Some(c) = collection { md.push_str(&format!("*collection: {c}*\n\n")); }
+    if starred {
+        md.push_str("*(starred entries only)*\n\n");
+    }
+    if let Some(c) = collection {
+        md.push_str(&format!("*collection: {c}*\n\n"));
+    }
 
     // Group by source type
     let sources = ["web", "github", "x", "youtube", "reddit", "note", "feed"];
     for src in &sources {
         let group: Vec<_> = entries.iter().filter(|e| e.source_type == *src).collect();
-        if group.is_empty() { continue; }
+        if group.is_empty() {
+            continue;
+        }
         let label = match *src {
-            "web" => "🌐 Web", "github" => "🐙 GitHub", "x" => "🐦 X",
-            "youtube" => "▶️ YouTube", "reddit" => "💬 Reddit",
-            "note" => "📝 Notes", "feed" => "📡 Feed", _ => src,
+            "web" => "🌐 Web",
+            "github" => "🐙 GitHub",
+            "x" => "🐦 X",
+            "youtube" => "▶️ YouTube",
+            "reddit" => "💬 Reddit",
+            "note" => "📝 Notes",
+            "feed" => "📡 Feed",
+            _ => src,
         };
         md.push_str(&format!("\n## {label}\n\n"));
         for e in &group {
             let date = &e.created_at[..10];
             let star = if e.starred { " ⭐" } else { "" };
             if e.source_url.is_empty() {
-                md.push_str(&format!("- **{title}** — *{date}*{star}\n  {snippet}\n\n",
-                    title = e.title, snippet = e.snippet));
+                md.push_str(&format!(
+                    "- **{title}** — *{date}*{star}\n  {snippet}\n\n",
+                    title = e.title,
+                    snippet = e.snippet
+                ));
             } else {
-                md.push_str(&format!("- [{title}]({url}) — *{date}*{star}\n  {snippet}\n\n",
-                    title = e.title, url = e.source_url, snippet = e.snippet));
+                md.push_str(&format!(
+                    "- [{title}]({url}) — *{date}*{star}\n  {snippet}\n\n",
+                    title = e.title,
+                    url = e.source_url,
+                    snippet = e.snippet
+                ));
             }
         }
     }
@@ -247,7 +274,10 @@ pub async fn import_file(config: &pliny::config::Config, path: &str, dry_run: bo
         for link in &links {
             let host = url::Url::parse(&link.url)
                 .ok()
-                .and_then(|u| u.host_str().map(|h| h.trim_start_matches("www.").to_lowercase()))
+                .and_then(|u| {
+                    u.host_str()
+                        .map(|h| h.trim_start_matches("www.").to_lowercase())
+                })
                 .unwrap_or_else(|| "(unparseable)".to_string());
             *hosts.entry(host).or_default() += 1;
             if link.created_at.is_some() {
@@ -272,7 +302,9 @@ pub async fn import_file(config: &pliny::config::Config, path: &str, dry_run: bo
     let store = pliny::store::Store::open(&db_path)?;
 
     println!("Importing from: {path}");
-    println!("Paced per host (Reddit is throttled hardest). Re-runnable — a stopped run resumes.\n");
+    println!(
+        "Paced per host (Reddit is throttled hardest). Re-runnable — a stopped run resumes.\n"
+    );
 
     let embedder = load_embedder();
     let stats = pliny::import::ingest_file(file_path, &store, embedder.as_ref()).await?;
@@ -308,16 +340,22 @@ pub async fn import_file(config: &pliny::config::Config, path: &str, dry_run: bo
 }
 
 /// Save a manual note.
-pub async fn note(config: &pliny::config::Config, content: &str, title: Option<&str>) -> Result<()> {
+pub async fn note(
+    config: &pliny::config::Config,
+    content: &str,
+    title: Option<&str>,
+) -> Result<()> {
     use pliny::core::{Entry, EntryId, SourceType};
 
-    let title = title
-        .map(|t| t.to_string())
-        .unwrap_or_else(|| {
-            content.lines().next()
-                .unwrap_or("Untitled")
-                .chars().take(80).collect()
-        });
+    let title = title.map(|t| t.to_string()).unwrap_or_else(|| {
+        content
+            .lines()
+            .next()
+            .unwrap_or("Untitled")
+            .chars()
+            .take(80)
+            .collect()
+    });
 
     // Ids must be unique per write. The old form embedded a slug plus a timestamp
     // taken modulo 100000 — a window that repeats every ~27 hours — so two notes

@@ -85,15 +85,13 @@ impl FeedMonitor {
 
         for entry in &feed.entries {
             // Get the entry URL
-            let link: Option<String> = entry.links.first()
-                .map(|l| l.href.clone())
-                .or_else(|| {
-                    if entry.id.starts_with("http") {
-                        Some(entry.id.clone())
-                    } else {
-                        None
-                    }
-                });
+            let link: Option<String> = entry.links.first().map(|l| l.href.clone()).or_else(|| {
+                if entry.id.starts_with("http") {
+                    Some(entry.id.clone())
+                } else {
+                    None
+                }
+            });
 
             let Some(link) = link else { continue };
 
@@ -116,12 +114,18 @@ impl FeedMonitor {
             // Ingest via the extractor pipeline
             match crate::extractors::extract(client, &link).await {
                 Ok(Some(entry)) => {
-                    if let Err(e) = crate::store::store_entry(store, self.embedder.as_deref(), &entry) {
+                    if let Err(e) =
+                        crate::store::store_entry(store, self.embedder.as_deref(), &entry)
+                    {
                         tracing::warn!("Failed to store feed entry [{}]: {e}", link);
                         stats.errors += 1;
                     } else {
                         stats.entries_new += 1;
-                        tracing::info!("Feed ingest: {} [{}]", entry.title, entry.source_type.as_str());
+                        tracing::info!(
+                            "Feed ingest: {} [{}]",
+                            entry.title,
+                            entry.source_type.as_str()
+                        );
                     }
                 }
                 Ok(None) => {
@@ -176,11 +180,17 @@ mod tests {
     fn from_file_parses_feeds() {
         let dir = std::env::temp_dir();
         let path = dir.join("pliny-test-feeds.txt");
-        std::fs::write(&path, "# comments\nhttps://blog1.com/feed.xml\n\nhttps://blog2.com/rss\n").unwrap();
+        std::fs::write(
+            &path,
+            "# comments\nhttps://blog1.com/feed.xml\n\nhttps://blog2.com/rss\n",
+        )
+        .unwrap();
 
         let monitor = FeedMonitor::from_file(&path, 3600, None).unwrap();
         assert_eq!(monitor.feeds.len(), 2);
-        assert!(monitor.feeds.contains(&"https://blog1.com/feed.xml".to_string()));
+        assert!(monitor
+            .feeds
+            .contains(&"https://blog1.com/feed.xml".to_string()));
         assert!(monitor.feeds.contains(&"https://blog2.com/rss".to_string()));
 
         let _ = std::fs::remove_file(&path);

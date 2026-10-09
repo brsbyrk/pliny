@@ -103,13 +103,22 @@ fn run_migrations(conn: &Connection) -> Result<()> {
         .collect();
 
     if !cols.iter().any(|c| c == "author") {
-        conn.execute("ALTER TABLE entries ADD COLUMN author TEXT NOT NULL DEFAULT 'human'", [])?;
+        conn.execute(
+            "ALTER TABLE entries ADD COLUMN author TEXT NOT NULL DEFAULT 'human'",
+            [],
+        )?;
     }
     if !cols.iter().any(|c| c == "derived_from") {
-        conn.execute("ALTER TABLE entries ADD COLUMN derived_from TEXT NOT NULL DEFAULT '[]'", [])?;
+        conn.execute(
+            "ALTER TABLE entries ADD COLUMN derived_from TEXT NOT NULL DEFAULT '[]'",
+            [],
+        )?;
     }
     if !cols.iter().any(|c| c == "confidence") {
-        conn.execute("ALTER TABLE entries ADD COLUMN confidence REAL NOT NULL DEFAULT 1.0", [])?;
+        conn.execute(
+            "ALTER TABLE entries ADD COLUMN confidence REAL NOT NULL DEFAULT 1.0",
+            [],
+        )?;
     }
 
     // Databases created before embeddings became a plain table carry a `vec0`

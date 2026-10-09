@@ -68,11 +68,15 @@ pub async fn serve(config: &Config) -> Result<()> {
     // Wrapped in Arc so the Telegram bot shares the ONE loaded model rather
     // than loading its own copy.
     let embedder = if crate::search::Embedder::is_available(&config.model_dir) {
-        crate::search::Embedder::load(&config.model_dir).ok().map(Arc::new)
+        crate::search::Embedder::load(&config.model_dir)
+            .ok()
+            .map(Arc::new)
     } else {
         tracing::info!("Embedding model not found — downloading (~86 MB, one-time)...");
         match crate::setup::ensure_model(config).await {
-            Ok(_) => crate::search::Embedder::load(&config.model_dir).ok().map(Arc::new),
+            Ok(_) => crate::search::Embedder::load(&config.model_dir)
+                .ok()
+                .map(Arc::new),
             Err(e) => {
                 tracing::warn!("Model download failed ({e}); falling back to keyword search. Run `pliny setup` to retry.");
                 None
@@ -84,7 +88,11 @@ pub async fn serve(config: &Config) -> Result<()> {
         tracing::info!("Embeddings enabled (384-dim)");
     }
 
-    let state = Arc::new(AppState { store: store.clone(), embedder, data_dir: config.data_dir.clone() });
+    let state = Arc::new(AppState {
+        store: store.clone(),
+        embedder,
+        data_dir: config.data_dir.clone(),
+    });
 
     // Start Telegram bot if token is set — it shares the loaded embedder.
     crate::message_source::start_bots(state.store.clone(), state.embedder.clone());
@@ -120,7 +128,9 @@ struct SearchQuery {
     starred: Option<bool>,
 }
 
-fn default_limit() -> usize { 24 }
+fn default_limit() -> usize {
+    24
+}
 
 async fn search(
     State(state): State<Arc<AppState>>,
@@ -132,14 +142,19 @@ async fn search(
     if query.is_empty() {
         // Use date filter if provided, else recent
         let results = if params.from.is_some() || params.to.is_some() {
-            state.store.list_by_date(params.from.as_deref(), params.to.as_deref(), params.limit)
+            state
+                .store
+                .list_by_date(params.from.as_deref(), params.to.as_deref(), params.limit)
                 .map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)?
         } else {
-            state.store.list_recent(params.limit)
+            state
+                .store
+                .list_recent(params.limit)
                 .map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)?
         };
         let total = state.store.count().unwrap_or(0);
-        let entries: Vec<_> = results.into_iter()
+        let entries: Vec<_> = results
+            .into_iter()
             .filter(|e| !params.starred.unwrap_or(false) || e.starred)
             .collect();
         return Ok(Json(serde_json::json!({
@@ -187,13 +202,24 @@ async fn ingest(
     let client = reqwest::Client::new();
     let entry = crate::extractors::extract(&client, &body.url)
         .await
-        .map_err(|_| ingest_error(StatusCode::BAD_GATEWAY, "could not fetch or extract that URL"))?;
+        .map_err(|_| {
+            ingest_error(
+                StatusCode::BAD_GATEWAY,
+                "could not fetch or extract that URL",
+            )
+        })?;
 
     match entry {
         Some(entry) => {
             let id = entry.id.to_string();
-            let inserted = crate::store::store_entry(&state.store, state.embedder.as_deref(), &entry)
-                .map_err(|_| ingest_error(StatusCode::INTERNAL_SERVER_ERROR, "could not store the entry"))?;
+            let inserted =
+                crate::store::store_entry(&state.store, state.embedder.as_deref(), &entry)
+                    .map_err(|_| {
+                        ingest_error(
+                            StatusCode::INTERNAL_SERVER_ERROR,
+                            "could not store the entry",
+                        )
+                    })?;
 
             Ok(Json(serde_json::json!({
                 "status": if inserted { "ingested" } else { "duplicate" },
@@ -206,10 +232,10 @@ async fn ingest(
     }
 }
 
-async fn stats(
-    State(state): State<Arc<AppState>>,
-) -> Result<Json<serde_json::Value>, StatusCode> {
-    let count = state.store.count()
+async fn stats(State(state): State<Arc<AppState>>) -> Result<Json<serde_json::Value>, StatusCode> {
+    let count = state
+        .store
+        .count()
         .map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)?;
     Ok(Json(serde_json::json!({"total_entries": count})))
 }
@@ -226,12 +252,17 @@ async fn create_note(
     Json(body): Json<NoteRequest>,
 ) -> Result<Json<serde_json::Value>, StatusCode> {
     let title = body.title.unwrap_or_else(|| {
-        body.content.lines().next()
+        body.content
+            .lines()
+            .next()
             .unwrap_or("Untitled")
-            .chars().take(80).collect()
+            .chars()
+            .take(80)
+            .collect()
     });
 
-    let slug = title.to_lowercase()
+    let slug = title
+        .to_lowercase()
         .chars()
         .filter(|c| c.is_alphanumeric() || c.is_whitespace() || *c == '-')
         .collect::<String>()
@@ -257,14 +288,18 @@ async fn create_note(
     crate::store::store_entry(&state.store, state.embedder.as_deref(), &entry)
         .map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)?;
 
-    Ok(Json(serde_json::json!({"status": "created", "entry_id": id})))
+    Ok(Json(
+        serde_json::json!({"status": "created", "entry_id": id}),
+    ))
 }
 
 async fn get_entry(
     State(state): State<Arc<AppState>>,
     axum::extract::Path(id): axum::extract::Path<String>,
 ) -> Result<Json<serde_json::Value>, StatusCode> {
-    let entry = state.store.get_entry(&id)
+    let entry = state
+        .store
+        .get_entry(&id)
         .map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)?;
 
     match entry {
@@ -296,7 +331,9 @@ async fn delete_entry(
     State(state): State<Arc<AppState>>,
     axum::extract::Path(id): axum::extract::Path<String>,
 ) -> Result<Json<serde_json::Value>, StatusCode> {
-    let deleted = state.store.delete(&id)
+    let deleted = state
+        .store
+        .delete(&id)
         .map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)?;
     Ok(Json(serde_json::json!({"deleted": deleted})))
 }
@@ -307,14 +344,18 @@ async fn update_entry(
     Json(body): Json<UpdateBody>,
 ) -> Result<Json<serde_json::Value>, StatusCode> {
     // Fetch current entry, apply partial update
-    let current = state.store.get_entry(&id)
+    let current = state
+        .store
+        .get_entry(&id)
         .map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)?
         .ok_or(StatusCode::NOT_FOUND)?;
 
     let title = body.title.unwrap_or(current.title);
     let content = body.content.unwrap_or(current.content);
 
-    let updated = state.store.update(&id, &title, &content)
+    let updated = state
+        .store
+        .update(&id, &title, &content)
         .map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)?;
     Ok(Json(serde_json::json!({"updated": updated})))
 }
@@ -323,7 +364,9 @@ async fn toggle_star(
     State(state): State<Arc<AppState>>,
     axum::extract::Path(id): axum::extract::Path<String>,
 ) -> Result<Json<serde_json::Value>, StatusCode> {
-    let starred = state.store.toggle_star(&id)
+    let starred = state
+        .store
+        .toggle_star(&id)
         .map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)?;
     Ok(Json(serde_json::json!({"starred": starred})))
 }
@@ -332,18 +375,23 @@ async fn list_connections(
     State(state): State<Arc<AppState>>,
     axum::extract::Path(id): axum::extract::Path<String>,
 ) -> Result<Json<serde_json::Value>, StatusCode> {
-    let conns = state.store.list_connections(&id)
+    let conns = state
+        .store
+        .list_connections(&id)
         .map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)?;
-    let items: Vec<_> = conns.into_iter().map(|c| {
-        serde_json::json!({
-            "from": c.from.to_string(),
-            "to": c.to.to_string(),
-            "kind": c.kind.as_str(),
-            "author": c.author.as_str(),
-            "note": c.note,
-            "confidence": c.confidence,
+    let items: Vec<_> = conns
+        .into_iter()
+        .map(|c| {
+            serde_json::json!({
+                "from": c.from.to_string(),
+                "to": c.to.to_string(),
+                "kind": c.kind.as_str(),
+                "author": c.author.as_str(),
+                "note": c.note,
+                "confidence": c.confidence,
+            })
         })
-    }).collect();
+        .collect();
     Ok(Json(serde_json::json!({"connections": items})))
 }
 
@@ -360,8 +408,7 @@ async fn create_connection(
     State(state): State<Arc<AppState>>,
     Json(body): Json<ConnectionBody>,
 ) -> Result<Json<serde_json::Value>, StatusCode> {
-    let kind = crate::core::ConnectionKind::from_wire(&body.kind)
-        .ok_or(StatusCode::BAD_REQUEST)?;
+    let kind = crate::core::ConnectionKind::from_wire(&body.kind).ok_or(StatusCode::BAD_REQUEST)?;
     let conn = crate::core::Connection {
         from: crate::core::EntryId(body.from),
         to: crate::core::EntryId(body.to),
@@ -371,15 +418,17 @@ async fn create_connection(
         confidence: 1.0,
         created_at: chrono::Utc::now(),
     };
-    state.store.add_connection(&conn)
+    state
+        .store
+        .add_connection(&conn)
         .map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)?;
     Ok(Json(serde_json::json!({"created": true})))
 }
 
-async fn random(
-    State(state): State<Arc<AppState>>,
-) -> Result<Json<serde_json::Value>, StatusCode> {
-    let entry = state.store.random_entry()
+async fn random(State(state): State<Arc<AppState>>) -> Result<Json<serde_json::Value>, StatusCode> {
+    let entry = state
+        .store
+        .random_entry()
         .map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)?;
     match entry {
         Some(e) => Ok(Json(serde_json::json!({
@@ -393,7 +442,9 @@ async fn random(
 async fn on_this_day(
     State(state): State<Arc<AppState>>,
 ) -> Result<Json<serde_json::Value>, StatusCode> {
-    let entries = state.store.on_this_day()
+    let entries = state
+        .store
+        .on_this_day()
         .map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)?;
     Ok(Json(serde_json::json!({ "entries": entries })))
 }
@@ -411,7 +462,9 @@ async fn related_entries(
     State(state): State<Arc<AppState>>,
     axum::extract::Path(id): axum::extract::Path<String>,
 ) -> Result<Json<serde_json::Value>, StatusCode> {
-    let entry = state.store.get_entry(&id)
+    let entry = state
+        .store
+        .get_entry(&id)
         .map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)?;
 
     let Some(entry) = entry else {
@@ -422,11 +475,15 @@ async fn related_entries(
     // would re-read the 86MB model on every request.
     if let Some(embedder) = &state.embedder {
         let text = crate::search::Embedder::embed_entry(&entry.title, &entry.content);
-        let embedding = embedder.embed(&text)
+        let embedding = embedder
+            .embed(&text)
             .map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)?;
-        let related = state.store.search_vec(&embedding, 6)
+        let related = state
+            .store
+            .search_vec(&embedding, 6)
             .map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)?;
-        let ids: Vec<String> = related.into_iter()
+        let ids: Vec<String> = related
+            .into_iter()
             .filter(|(rid, score)| rid != &id && *score >= RELATED_MIN_SCORE)
             .take(5)
             .map(|(rid, _)| rid)
@@ -435,13 +492,21 @@ async fn related_entries(
     }
 
     // Fallback: FTS5 search on title keywords
-    let keywords: String = entry.title.split_whitespace().take(3).collect::<Vec<_>>().join(" OR ");
+    let keywords: String = entry
+        .title
+        .split_whitespace()
+        .take(3)
+        .collect::<Vec<_>>()
+        .join(" OR ");
     if keywords.is_empty() {
         return Ok(Json(serde_json::json!({"related": []})));
     }
-    let results = state.store.search_fts(&keywords, 6)
+    let results = state
+        .store
+        .search_fts(&keywords, 6)
         .map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)?;
-    let ids: Vec<String> = results.into_iter()
+    let ids: Vec<String> = results
+        .into_iter()
         .filter(|r| r.id != id)
         .take(5)
         .map(|r| r.id)
@@ -452,16 +517,22 @@ async fn related_entries(
 // ── Static file serving ────────────────────────────────────────
 
 #[derive(Deserialize)]
-struct CollectionBody { name: Option<String>, entry_id: Option<String> }
+struct CollectionBody {
+    name: Option<String>,
+    entry_id: Option<String>,
+}
 
 async fn list_collections(
     State(state): State<Arc<AppState>>,
 ) -> Result<Json<serde_json::Value>, StatusCode> {
-    let cols = state.store.list_collections()
+    let cols = state
+        .store
+        .list_collections()
         .map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)?;
-    let items: Vec<_> = cols.into_iter().map(|(id, name, count)| {
-        serde_json::json!({"id": id, "name": name, "count": count})
-    }).collect();
+    let items: Vec<_> = cols
+        .into_iter()
+        .map(|(id, name, count)| serde_json::json!({"id": id, "name": name, "count": count}))
+        .collect();
     Ok(Json(serde_json::json!({"collections": items})))
 }
 
@@ -470,7 +541,9 @@ async fn create_collection(
     Json(body): Json<CollectionBody>,
 ) -> Result<Json<serde_json::Value>, StatusCode> {
     let name = body.name.ok_or(StatusCode::BAD_REQUEST)?;
-    let id = state.store.create_collection(&name)
+    let id = state
+        .store
+        .create_collection(&name)
         .map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)?;
     Ok(Json(serde_json::json!({"id": id, "name": name})))
 }
@@ -481,7 +554,9 @@ async fn add_to_collection(
     Json(body): Json<CollectionBody>,
 ) -> Result<Json<serde_json::Value>, StatusCode> {
     let entry_id = body.entry_id.ok_or(StatusCode::BAD_REQUEST)?;
-    let added = state.store.add_to_collection(&id, &entry_id)
+    let added = state
+        .store
+        .add_to_collection(&id, &entry_id)
         .map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)?;
     Ok(Json(serde_json::json!({"added": added})))
 }
@@ -490,9 +565,7 @@ async fn serve_index() -> impl IntoResponse {
     serve_asset("index.html")
 }
 
-async fn serve_frontend(
-    req: axum::http::Request<axum::body::Body>,
-) -> impl IntoResponse {
+async fn serve_frontend(req: axum::http::Request<axum::body::Body>) -> impl IntoResponse {
     serve_asset(req.uri().path())
 }
 
@@ -551,9 +624,7 @@ struct SyncPasswordBody {
 }
 
 /// Report whether a sync account is configured.
-async fn sync_status(
-    State(state): State<Arc<AppState>>,
-) -> Json<serde_json::Value> {
+async fn sync_status(State(state): State<Arc<AppState>>) -> Json<serde_json::Value> {
     let configured = crate::backup::load_config(&state.data_dir)
         .map(|c| c.is_some())
         .unwrap_or(false);

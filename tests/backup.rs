@@ -38,7 +38,9 @@ async fn backup_restore_roundtrip_via_server() {
     std::fs::write(&db_path, &original).unwrap();
 
     // Backup (login → encrypt → upload) — must succeed.
-    pliny::backup::backup(&sync, password, &db_path).await.unwrap();
+    pliny::backup::backup(&sync, password, &db_path)
+        .await
+        .unwrap();
     login_mock.assert();
     backup_mock.assert();
 
@@ -55,7 +57,9 @@ async fn backup_restore_roundtrip_via_server() {
     std::fs::write(&db_path, b"gone").unwrap();
 
     // Restore (login → download → decrypt).
-    pliny::backup::restore(&sync, password, &db_path).await.unwrap();
+    pliny::backup::restore(&sync, password, &db_path)
+        .await
+        .unwrap();
     let restored = std::fs::read(&db_path).unwrap();
     assert_eq!(restored, original, "restored DB must match original");
 
@@ -81,5 +85,8 @@ async fn auth_key_never_equals_encryption_key() {
 
     // Domain separation guarantees the server (which sees auth_key) cannot
     // derive the encryption key.
-    assert_ne!(enc_key, auth_key, "auth key must differ from encryption key");
+    assert_ne!(
+        enc_key, auth_key,
+        "auth key must differ from encryption key"
+    );
 }

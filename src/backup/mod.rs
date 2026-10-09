@@ -73,7 +73,10 @@ pub async fn login(sync: &SyncConfig, password: &str) -> Result<String> {
         .context("failed to reach sync server")?;
 
     if !resp.status().is_success() {
-        bail!("login failed: {} (wrong password or no account)", resp.status());
+        bail!(
+            "login failed: {} (wrong password or no account)",
+            resp.status()
+        );
     }
     let json: serde_json::Value = resp.json().await.context("invalid login response")?;
     json["token"]
@@ -83,11 +86,7 @@ pub async fn login(sync: &SyncConfig, password: &str) -> Result<String> {
 }
 
 /// Create a backup: derive key, encrypt the DB file, upload it.
-pub async fn backup(
-    sync: &SyncConfig,
-    password: &str,
-    db_path: &std::path::Path,
-) -> Result<()> {
+pub async fn backup(sync: &SyncConfig, password: &str, db_path: &std::path::Path) -> Result<()> {
     let token = login(sync, password).await?;
 
     let plaintext = std::fs::read(db_path).context("failed to read database")?;
@@ -110,11 +109,7 @@ pub async fn backup(
 }
 
 /// Restore the latest backup: download, decrypt, write to db_path.
-pub async fn restore(
-    sync: &SyncConfig,
-    password: &str,
-    db_path: &std::path::Path,
-) -> Result<()> {
+pub async fn restore(sync: &SyncConfig, password: &str, db_path: &std::path::Path) -> Result<()> {
     let token = login(sync, password).await?;
 
     let client = reqwest::Client::new();

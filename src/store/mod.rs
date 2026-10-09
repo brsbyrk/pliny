@@ -20,14 +20,18 @@ impl Store {
         let conn = Connection::open(path)?;
         conn.execute_batch("PRAGMA journal_mode=WAL; PRAGMA foreign_keys=ON;")?;
         schema::apply(&conn)?;
-        Ok(Self { conn: Mutex::new(conn) })
+        Ok(Self {
+            conn: Mutex::new(conn),
+        })
     }
 
     pub fn open_in_memory() -> Result<Self> {
         let conn = Connection::open_in_memory()?;
         conn.execute_batch("PRAGMA journal_mode=WAL; PRAGMA foreign_keys=ON;")?;
         schema::apply(&conn)?;
-        Ok(Self { conn: Mutex::new(conn) })
+        Ok(Self {
+            conn: Mutex::new(conn),
+        })
     }
 
     pub fn conn(&self) -> std::sync::MutexGuard<'_, Connection> {
@@ -49,7 +53,9 @@ impl Store {
             rusqlite::params![entry.id.to_string(), entry.source_url],
             |r| r.get(0),
         )?;
-        if exists { return Ok(false); }
+        if exists {
+            return Ok(false);
+        }
         conn.execute(
             "INSERT INTO entries (id, source_url, title, content, source_type, tags, created_at, modified_at, author, derived_from, confidence)
              VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?7, ?8, ?9, ?10)",
@@ -66,7 +72,8 @@ impl Store {
     }
 
     pub fn count(&self) -> Result<usize> {
-        self.conn().query_row("SELECT COUNT(*) FROM entries", [], |r| r.get(0))
+        self.conn()
+            .query_row("SELECT COUNT(*) FROM entries", [], |r| r.get(0))
             .map_err(Into::into)
     }
 
@@ -122,13 +129,21 @@ impl Store {
              WHERE id = ?1",
             rusqlite::params![id],
         )?;
-        conn.query_row("SELECT starred FROM entries WHERE id = ?1", rusqlite::params![id], |r| r.get(0))
-            .map(|s: i32| s == 1)
-            .map_err(Into::into)
+        conn.query_row(
+            "SELECT starred FROM entries WHERE id = ?1",
+            rusqlite::params![id],
+            |r| r.get(0),
+        )
+        .map(|s: i32| s == 1)
+        .map_err(Into::into)
     }
 
     /// Store an embedding vector for an entry (384 f32 values as blob).
-    pub fn insert_with_embedding(&self, entry: &crate::core::Entry, embedding: &[f32]) -> Result<bool> {
+    pub fn insert_with_embedding(
+        &self,
+        entry: &crate::core::Entry,
+        embedding: &[f32],
+    ) -> Result<bool> {
         let inserted = self.insert(entry)?;
         if inserted {
             self.insert_embedding(&entry.id.to_string(), embedding)?;
@@ -168,7 +183,11 @@ impl Store {
             if stored.len() != embedding.len() {
                 continue;
             }
-            let dot: f32 = embedding.iter().zip(stored.iter()).map(|(a, b)| a * b).sum();
+            let dot: f32 = embedding
+                .iter()
+                .zip(stored.iter())
+                .map(|(a, b)| a * b)
+                .sum();
             scored.push((id, dot));
         }
 
@@ -182,7 +201,11 @@ impl Store {
         let conn = self.conn();
         let mut stmt = conn.prepare("SELECT id, title, content FROM entries")?;
         let rows = stmt.query_map([], |r| {
-            Ok((r.get::<_, String>(0)?, r.get::<_, String>(1)?, r.get::<_, String>(2)?))
+            Ok((
+                r.get::<_, String>(0)?,
+                r.get::<_, String>(1)?,
+                r.get::<_, String>(2)?,
+            ))
         })?;
         rows.collect::<Result<Vec<_>, _>>().map_err(Into::into)
     }
@@ -194,14 +217,23 @@ impl Store {
     /// must survive fusion. Building the result set from the FTS list alone
     /// would let fusion only *re-rank* keyword hits, never *recall* anything
     /// the keyword search missed.
-    pub fn search_hybrid(&self, query: &str, embedding: &[f32], limit: usize) -> Result<Vec<crate::search::SearchResult>> {
+    pub fn search_hybrid(
+        &self,
+        query: &str,
+        embedding: &[f32],
+        limit: usize,
+    ) -> Result<Vec<crate::search::SearchResult>> {
         let fts = self.search_fts(query, limit * 2)?;
         let vec = self.search_vec(embedding, limit * 2)?;
 
         let mut scores: std::collections::HashMap<String, f32> = std::collections::HashMap::new();
         const K: f32 = 60.0;
-        for (i, r) in fts.iter().enumerate() { *scores.entry(r.id.clone()).or_default() += 1.0 / (K + i as f32 + 1.0); }
-        for (i, (id, _)) in vec.iter().enumerate() { *scores.entry(id.clone()).or_default() += 1.0 / (K + i as f32 + 1.0); }
+        for (i, r) in fts.iter().enumerate() {
+            *scores.entry(r.id.clone()).or_default() += 1.0 / (K + i as f32 + 1.0);
+        }
+        for (i, (id, _)) in vec.iter().enumerate() {
+            *scores.entry(id.clone()).or_default() += 1.0 / (K + i as f32 + 1.0);
+        }
 
         let mut ranked: Vec<(String, f32)> = scores.into_iter().collect();
         ranked.sort_by(|a, b| b.1.partial_cmp(&a.1).unwrap_or(std::cmp::Ordering::Equal));
@@ -226,19 +258,25 @@ impl Store {
         let total = conn.query_row("SELECT COUNT(*) FROM entries", [], |r| r.get(0))?;
 
         let mut stmt = conn.prepare(
-            "SELECT source_type, COUNT(*) FROM entries GROUP BY source_type ORDER BY COUNT(*) DESC"
+            "SELECT source_type, COUNT(*) FROM entries GROUP BY source_type ORDER BY COUNT(*) DESC",
         )?;
         let mut by_source = std::collections::BTreeMap::new();
         let rows = stmt.query_map([], |r| Ok((r.get::<_, String>(0)?, r.get::<_, usize>(1)?)))?;
-        for r in rows { let (k, v) = r?; by_source.insert(k, v); }
+        for r in rows {
+            let (k, v) = r?;
+            by_source.insert(k, v);
+        }
 
         let mut stmt = conn.prepare("SELECT tags FROM entries WHERE tags != '[]'")?;
-        let mut tag_counts: std::collections::HashMap<String, usize> = std::collections::HashMap::new();
+        let mut tag_counts: std::collections::HashMap<String, usize> =
+            std::collections::HashMap::new();
         let rows = stmt.query_map([], |r| r.get::<_, String>(0))?;
         for r in rows {
             let tags_str = r?;
             if let Ok(tags) = serde_json::from_str::<Vec<String>>(&tags_str) {
-                for tag in tags { *tag_counts.entry(tag).or_default() += 1; }
+                for tag in tags {
+                    *tag_counts.entry(tag).or_default() += 1;
+                }
             }
         }
         let mut top_tags: Vec<_> = tag_counts.into_iter().collect();
@@ -251,19 +289,28 @@ impl Store {
             |r| Ok(LastEntry { title: r.get(0)?, source_type: r.get(1)?, created_at: r.get(2)? }),
         ).ok();
 
-        let db_size = conn.path()
+        let db_size = conn
+            .path()
             .and_then(|p| std::fs::metadata(p).ok())
             .map(|m| m.len() as f64 / 1_000_000.0)
             .unwrap_or(0.0);
 
-        Ok(Stats { total, db_size_mb: db_size, by_source, top_tags, last_ingested: last })
+        Ok(Stats {
+            total,
+            db_size_mb: db_size,
+            by_source,
+            top_tags,
+            last_ingested: last,
+        })
     }
 
     /// Return a random entry.
     pub fn random_entry(&self) -> Result<Option<crate::core::Entry>> {
         let conn = self.conn();
         let count: usize = conn.query_row("SELECT COUNT(*) FROM entries", [], |r| r.get(0))?;
-        if count == 0 { return Ok(None); }
+        if count == 0 {
+            return Ok(None);
+        }
         let mut stmt = conn.prepare(
             "SELECT id, source_url, title, content, source_type, tags, created_at, author, derived_from, confidence
              FROM entries ORDER BY RANDOM() LIMIT 1"
@@ -313,8 +360,11 @@ impl Store {
         let rows = stmt.query_map([], |row| {
             let tags_str: String = row.get(6).unwrap_or_default();
             Ok(crate::search::SearchResult {
-                id: row.get(0)?, title: row.get(1)?, source_url: row.get(2)?,
-                source_type: row.get(3)?, created_at: row.get(4)?,
+                id: row.get(0)?,
+                title: row.get(1)?,
+                source_url: row.get(2)?,
+                source_type: row.get(3)?,
+                created_at: row.get(4)?,
                 starred: row.get::<_, i32>(5)? != 0,
                 snippet: row.get(7)?,
                 tags: serde_json::from_str(&tags_str).unwrap_or_default(),
@@ -340,7 +390,7 @@ impl Store {
         let mut stmt = conn.prepare(
             "SELECT c.id, c.name, COUNT(ce.entry_id)
              FROM collections c LEFT JOIN collection_entries ce ON c.id = ce.collection_id
-             GROUP BY c.id ORDER BY c.created_at DESC"
+             GROUP BY c.id ORDER BY c.created_at DESC",
         )?;
         let rows = stmt.query_map([], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)))?;
         rows.collect::<Result<Vec<_>, _>>().map_err(Into::into)
@@ -362,13 +412,16 @@ impl Store {
         let mut stmt = conn.prepare(
             "SELECT id, title, source_url, source_type, created_at, starred,
                     coalesce(tags, '[]'), substr(content, 1, 200)
-             FROM entries ORDER BY created_at DESC LIMIT ?1"
+             FROM entries ORDER BY created_at DESC LIMIT ?1",
         )?;
         let rows = stmt.query_map(rusqlite::params![limit], |row| {
             let tags_str: String = row.get(6).unwrap_or_default();
             Ok(crate::search::SearchResult {
-                id: row.get(0)?, title: row.get(1)?, source_url: row.get(2)?,
-                source_type: row.get(3)?, created_at: row.get(4)?,
+                id: row.get(0)?,
+                title: row.get(1)?,
+                source_url: row.get(2)?,
+                source_type: row.get(3)?,
+                created_at: row.get(4)?,
                 starred: row.get::<_, i32>(5)? != 0,
                 snippet: row.get(7)?,
                 tags: serde_json::from_str(&tags_str).unwrap_or_default(),
@@ -383,13 +436,16 @@ impl Store {
         let mut stmt = conn.prepare(
             "SELECT id, title, source_url, source_type, created_at, starred,
                     coalesce(tags, '[]'), substr(content, 1, 200)
-             FROM entries WHERE starred = 1 ORDER BY created_at DESC"
+             FROM entries WHERE starred = 1 ORDER BY created_at DESC",
         )?;
         let rows = stmt.query_map([], |row| {
             let tags_str: String = row.get(6).unwrap_or_default();
             Ok(crate::search::SearchResult {
-                id: row.get(0)?, title: row.get(1)?, source_url: row.get(2)?,
-                source_type: row.get(3)?, created_at: row.get(4)?,
+                id: row.get(0)?,
+                title: row.get(1)?,
+                source_url: row.get(2)?,
+                source_type: row.get(3)?,
+                created_at: row.get(4)?,
                 starred: row.get::<_, i32>(5)? != 0,
                 snippet: row.get(7)?,
                 tags: serde_json::from_str(&tags_str).unwrap_or_default(),
@@ -399,7 +455,11 @@ impl Store {
     }
 
     /// Get entries in a collection.
-    pub fn get_collection_entries(&self, collection_id: &str, limit: usize) -> Result<Vec<crate::search::SearchResult>> {
+    pub fn get_collection_entries(
+        &self,
+        collection_id: &str,
+        limit: usize,
+    ) -> Result<Vec<crate::search::SearchResult>> {
         let conn = self.conn();
         let mut stmt = conn.prepare(
             "SELECT e.id, e.title, e.source_url, e.source_type, e.created_at, e.starred,
@@ -407,13 +467,16 @@ impl Store {
              FROM entries e
              JOIN collection_entries ce ON e.id = ce.entry_id
              WHERE ce.collection_id = ?1
-             ORDER BY e.created_at DESC LIMIT ?2"
+             ORDER BY e.created_at DESC LIMIT ?2",
         )?;
         let rows = stmt.query_map(rusqlite::params![collection_id, limit], |row| {
             let tags_str: String = row.get(6).unwrap_or_default();
             Ok(crate::search::SearchResult {
-                id: row.get(0)?, title: row.get(1)?, source_url: row.get(2)?,
-                source_type: row.get(3)?, created_at: row.get(4)?,
+                id: row.get(0)?,
+                title: row.get(1)?,
+                source_url: row.get(2)?,
+                source_type: row.get(3)?,
+                created_at: row.get(4)?,
                 starred: row.get::<_, i32>(5)? != 0,
                 snippet: row.get(7)?,
                 tags: serde_json::from_str(&tags_str).unwrap_or_default(),
@@ -447,7 +510,7 @@ impl Store {
         let mut stmt = db.prepare(
             "SELECT from_id, to_id, kind, author, note, confidence, created_at
              FROM connections WHERE from_id = ?1 OR to_id = ?1
-             ORDER BY created_at DESC"
+             ORDER BY created_at DESC",
         )?;
         let rows = stmt.query_map(rusqlite::params![entry_id], |row| {
             let created_at: String = row.get(6)?;
@@ -544,7 +607,12 @@ mod tests {
         let store = Store::open_in_memory().unwrap();
         let a = [1.0f32, 0.0, 0.0, 0.0];
         let b = [0.0f32, 1.0, 0.0, 0.0];
-        let c = [std::f32::consts::FRAC_1_SQRT_2, std::f32::consts::FRAC_1_SQRT_2, 0.0, 0.0];
+        let c = [
+            std::f32::consts::FRAC_1_SQRT_2,
+            std::f32::consts::FRAC_1_SQRT_2,
+            0.0,
+            0.0,
+        ];
 
         for (id, v) in [("a", a), ("b", b), ("c", c)] {
             store.insert(&entry(id)).unwrap();
@@ -555,7 +623,10 @@ mod tests {
         let hits = store.search_vec(&a, 3).unwrap();
         let order: Vec<&str> = hits.iter().map(|(id, _)| id.as_str()).collect();
         assert_eq!(order, vec!["a", "c", "b"]);
-        assert!((hits[0].1 - 1.0).abs() < 1e-5, "self-similarity should be ~1.0");
+        assert!(
+            (hits[0].1 - 1.0).abs() < 1e-5,
+            "self-similarity should be ~1.0"
+        );
 
         // `limit` is honoured.
         assert_eq!(store.search_vec(&a, 1).unwrap().len(), 1);
@@ -567,7 +638,10 @@ mod tests {
         let store = Store::open_in_memory().unwrap();
         store.insert(&entry("x")).unwrap();
         store.insert_embedding("x", &[1.0, 0.0, 0.0, 0.0]).unwrap();
-        assert_eq!(store.search_vec(&[1.0, 0.0, 0.0, 0.0], 10).unwrap().len(), 1);
+        assert_eq!(
+            store.search_vec(&[1.0, 0.0, 0.0, 0.0], 10).unwrap().len(),
+            1
+        );
 
         store.delete("x").unwrap();
         assert_eq!(
@@ -608,8 +682,15 @@ mod tests {
         b.title = "T (shared again)".into();
 
         assert!(store.insert(&a).unwrap(), "first insert must store");
-        assert!(!store.insert(&b).unwrap(), "the same id must report a duplicate");
-        assert_eq!(store.count().unwrap(), 1, "and must not have stored a second row");
+        assert!(
+            !store.insert(&b).unwrap(),
+            "the same id must report a duplicate"
+        );
+        assert_eq!(
+            store.count().unwrap(),
+            1,
+            "and must not have stored a second row"
+        );
     }
 
     /// `synthesize` refuses to cite a source that does not exist, and this is
@@ -629,7 +710,10 @@ mod tests {
         );
         store.insert(&e).unwrap();
         assert!(store.exists("note-1").unwrap(), "a stored id must be found");
-        assert!(!store.exists("never-ingested").unwrap(), "a phantom id must not");
+        assert!(
+            !store.exists("never-ingested").unwrap(),
+            "a phantom id must not"
+        );
     }
 
     /// Fusion must RECALL, not only re-rank. A semantic hit with no keyword
@@ -642,18 +726,36 @@ mod tests {
         store.insert(&entry("kw")).unwrap(); // matches the query by keyword
         store.insert(&entry("sem")).unwrap(); // shares no word with the query
         store.insert_embedding("kw", &[1.0, 0.0, 0.0, 0.0]).unwrap();
-        store.insert_embedding("sem", &[0.0, 1.0, 0.0, 0.0]).unwrap();
+        store
+            .insert_embedding("sem", &[0.0, 1.0, 0.0, 0.0])
+            .unwrap();
 
         // Precondition: the keyword search really cannot see `sem`, so its
         // appearance below can only come from the vector list.
-        let fts_ids: Vec<String> = store.search_fts("kw", 10).unwrap().into_iter().map(|r| r.id).collect();
-        assert!(!fts_ids.contains(&"sem".to_string()), "precondition: 'sem' must not match the keyword search");
+        let fts_ids: Vec<String> = store
+            .search_fts("kw", 10)
+            .unwrap()
+            .into_iter()
+            .map(|r| r.id)
+            .collect();
+        assert!(
+            !fts_ids.contains(&"sem".to_string()),
+            "precondition: 'sem' must not match the keyword search"
+        );
 
         // Query embedding points at `sem`, not at the keyword hit.
-        let results = store.search_hybrid("kw", &[0.0, 1.0, 0.0, 0.0], 10).unwrap();
+        let results = store
+            .search_hybrid("kw", &[0.0, 1.0, 0.0, 0.0], 10)
+            .unwrap();
         let ids: Vec<&str> = results.iter().map(|r| r.id.as_str()).collect();
 
-        assert!(ids.contains(&"sem"), "vector-only hit must survive fusion, got {ids:?}");
-        assert!(ids.contains(&"kw"), "keyword hit must survive fusion, got {ids:?}");
+        assert!(
+            ids.contains(&"sem"),
+            "vector-only hit must survive fusion, got {ids:?}"
+        );
+        assert!(
+            ids.contains(&"kw"),
+            "keyword hit must survive fusion, got {ids:?}"
+        );
     }
 }

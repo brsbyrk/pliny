@@ -31,8 +31,7 @@ async fn extract_readme_from_main() {
     // mock is registered but never exercised. Kept as a placeholder pending a
     // decision; do not mistake it for coverage.
     let _readme_mock = server.mock(|when, then| {
-        when.method(GET)
-            .path("/brsbyrk/myrepo/main/README.md");
+        when.method(GET).path("/brsbyrk/myrepo/main/README.md");
         then.status(200)
             .header("content-type", "text/plain")
             .body(README_MD);

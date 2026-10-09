@@ -138,13 +138,21 @@ impl Extractor for XExtractor {
         // Enrich title with author info
         let author_name = &tweet.author.name;
         let screen_name = &tweet.author.screen_name;
-        entry.title = format!("{author_name} (@{screen_name}): {}", crate::core::truncate_chars(&tweet.text, 60));
+        entry.title = format!(
+            "{author_name} (@{screen_name}): {}",
+            crate::core::truncate_chars(&tweet.text, 60)
+        );
 
         // Build enriched content
         let mut content = format!("{author_name} (@{screen_name}):\n\n{}\n", tweet.text);
 
         // Add media references
-        let photos: Vec<_> = tweet.media.photos.iter().filter_map(|p| p.url.as_deref()).collect();
+        let photos: Vec<_> = tweet
+            .media
+            .photos
+            .iter()
+            .filter_map(|p| p.url.as_deref())
+            .collect();
         if !photos.is_empty() {
             content.push_str("\n📷 Images:\n");
             for url in &photos {
@@ -162,7 +170,9 @@ impl Extractor for XExtractor {
         if !data.thread.is_empty() {
             content.push_str("\n\n🧵 Thread:");
             for t in &data.thread {
-                if t.id == tweet_id { continue; } // skip the original tweet
+                if t.id == tweet_id {
+                    continue;
+                } // skip the original tweet
                 content.push_str(&format!(
                     "\n\n{} (@{}):\n{}",
                     t.author.name, t.author.screen_name, t.text
@@ -191,10 +201,7 @@ fn parse_og_description(desc: &str) -> (Option<String>, String) {
     if let Some((author_part, text)) = desc.split_once(": ") {
         // Only treat as author:text if the author part looks like a name
         // (not a URL, not starting with "http", reasonable length)
-        if !author_part.starts_with("http")
-            && author_part.len() >= 2
-            && author_part.len() <= 80
-        {
+        if !author_part.starts_with("http") && author_part.len() >= 2 && author_part.len() <= 80 {
             return (Some(author_part.to_string()), text.to_string());
         }
     }
@@ -282,7 +289,8 @@ mod tests {
 
     #[test]
     fn parse_og_simple_tweet() {
-        let (author, text) = parse_og_description("Andrej Karpathy: Just read this paper on transformers");
+        let (author, text) =
+            parse_og_description("Andrej Karpathy: Just read this paper on transformers");
         assert_eq!(author.unwrap(), "Andrej Karpathy");
         assert_eq!(text, "Just read this paper on transformers");
     }
@@ -341,7 +349,10 @@ mod tests {
         assert_eq!(data.tweet.author.name, "Test User");
         assert_eq!(data.tweet.author.screen_name, "testuser");
         assert_eq!(data.tweet.media.photos.len(), 1);
-        assert_eq!(data.tweet.media.photos[0].url.as_deref().unwrap(), "https://pbs.twimg.com/media/photo.jpg");
+        assert_eq!(
+            data.tweet.media.photos[0].url.as_deref().unwrap(),
+            "https://pbs.twimg.com/media/photo.jpg"
+        );
         assert_eq!(data.tweet.public_metrics.like_count, 42);
         assert_eq!(data.tweet.public_metrics.retweet_count, 7);
     }

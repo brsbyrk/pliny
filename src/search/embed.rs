@@ -34,30 +34,33 @@ impl Embedder {
             .map_err(|e| anyhow!("Failed to load tokenizer: {e}"))?;
 
         tracing::info!("Embedder loaded: all-MiniLM-L6-v2 ({} dims)", EMBEDDING_DIM);
-        Ok(Self { session: Mutex::new(session), tokenizer })
+        Ok(Self {
+            session: Mutex::new(session),
+            tokenizer,
+        })
     }
 
     /// Generate a 384-dim L2-normalized embedding.
     pub fn embed(&self, text: &str) -> Result<Vec<f32>> {
-        let encoding = self.tokenizer
+        let encoding = self
+            .tokenizer
             .encode(text, true)
             .map_err(|e| anyhow!("Tokenization failed: {e}"))?;
 
         let ids: Vec<i64> = encoding.get_ids().iter().map(|&id| id as i64).collect();
-        let mask: Vec<i64> = encoding.get_attention_mask().iter().map(|&m| m as i64).collect();
+        let mask: Vec<i64> = encoding
+            .get_attention_mask()
+            .iter()
+            .map(|&m| m as i64)
+            .collect();
         let len = ids.len().min(MAX_LENGTH);
         let ids = &ids[..len];
         let mask = &mask[..len];
 
-        let input_ids = ort::value::Tensor::from_array(
-            (vec![1i64, len as i64], ids.to_vec()),
-        )?;
-        let attn_mask = ort::value::Tensor::from_array(
-            (vec![1i64, len as i64], mask.to_vec()),
-        )?;
-        let token_type_ids = ort::value::Tensor::from_array(
-            (vec![1i64, len as i64], vec![0i64; len]),
-        )?;
+        let input_ids = ort::value::Tensor::from_array((vec![1i64, len as i64], ids.to_vec()))?;
+        let attn_mask = ort::value::Tensor::from_array((vec![1i64, len as i64], mask.to_vec()))?;
+        let token_type_ids =
+            ort::value::Tensor::from_array((vec![1i64, len as i64], vec![0i64; len]))?;
 
         let inputs = ort::inputs![
             "input_ids" => input_ids,
@@ -65,7 +68,9 @@ impl Embedder {
             "token_type_ids" => token_type_ids,
         ];
 
-        let mut session = self.session.lock()
+        let mut session = self
+            .session
+            .lock()
             .map_err(|e| anyhow::anyhow!("session mutex poisoned: {e}"))?;
         let outputs = session.run(inputs)?;
 
@@ -92,12 +97,16 @@ impl Embedder {
         }
 
         if mask_sum > 0.0 {
-            for v in embedding.iter_mut() { *v /= mask_sum; }
+            for v in embedding.iter_mut() {
+                *v /= mask_sum;
+            }
         }
 
         let norm: f32 = embedding.iter().map(|x| x * x).sum::<f32>().sqrt();
         if norm > 0.0 {
-            for v in embedding.iter_mut() { *v /= norm; }
+            for v in embedding.iter_mut() {
+                *v /= norm;
+            }
         }
 
         Ok(embedding)
@@ -140,7 +149,10 @@ mod tests {
 
     #[test]
     fn embed_text_format() {
-        let text = Embedder::embed_entry("Rust Guide", "How to write async code in Rust with Tokio...");
+        let text = Embedder::embed_entry(
+            "Rust Guide",
+            "How to write async code in Rust with Tokio...",
+        );
         assert!(text.contains("Rust Guide"));
         assert!(text.contains("Tokio"));
     }

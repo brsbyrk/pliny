@@ -206,7 +206,10 @@ impl McpServer {
     }
 
     fn tools_call(&self, params: Value) -> Result<Value, String> {
-        let name = params.get("name").and_then(|n| n.as_str()).ok_or("missing tool name")?;
+        let name = params
+            .get("name")
+            .and_then(|n| n.as_str())
+            .ok_or("missing tool name")?;
         let args = params.get("arguments").cloned().unwrap_or(json!({}));
 
         let text = match name {
@@ -230,14 +233,21 @@ impl McpServer {
     // ── Tool implementations ──────────────────────────────────────
 
     fn tool_search(&self, args: &Value) -> Result<String, String> {
-        let query = args.get("query").and_then(|q| q.as_str()).ok_or("query required")?;
+        let query = args
+            .get("query")
+            .and_then(|q| q.as_str())
+            .ok_or("query required")?;
         let limit = args.get("limit").and_then(|l| l.as_u64()).unwrap_or(10) as usize;
 
         let results = if let Some(embedder) = &self.embedder {
             let embedding = embedder.embed(query).map_err(|e| e.to_string())?;
-            self.store.search_hybrid(query, &embedding, limit).map_err(|e| e.to_string())?
+            self.store
+                .search_hybrid(query, &embedding, limit)
+                .map_err(|e| e.to_string())?
         } else {
-            self.store.search_fts(query, limit).map_err(|e| e.to_string())?
+            self.store
+                .search_fts(query, limit)
+                .map_err(|e| e.to_string())?
         };
 
         if results.is_empty() {
@@ -246,14 +256,23 @@ impl McpServer {
 
         let mut out = String::new();
         for (i, r) in results.iter().enumerate() {
-            out.push_str(&format!("{}. {} [{}]\n   {}\n   id: {}\n",
-                i + 1, r.title, r.source_type, r.snippet, r.id));
+            out.push_str(&format!(
+                "{}. {} [{}]\n   {}\n   id: {}\n",
+                i + 1,
+                r.title,
+                r.source_type,
+                r.snippet,
+                r.id
+            ));
         }
         Ok(out)
     }
 
     fn tool_ingest(&self, args: &Value) -> Result<String, String> {
-        let url = args.get("url").and_then(|u| u.as_str()).ok_or("url required")?;
+        let url = args
+            .get("url")
+            .and_then(|u| u.as_str())
+            .ok_or("url required")?;
         let client = reqwest::Client::builder()
             .user_agent("Pliny/0.1")
             .build()
@@ -267,8 +286,9 @@ impl McpServer {
             Some(entry) => {
                 let id = entry.id.to_string();
                 let title = entry.title.clone();
-                let inserted = crate::store::store_entry(&self.store, self.embedder.as_ref(), &entry)
-                    .map_err(|e| e.to_string())?;
+                let inserted =
+                    crate::store::store_entry(&self.store, self.embedder.as_ref(), &entry)
+                        .map_err(|e| e.to_string())?;
                 if inserted {
                     Ok(format!("Ingested: {title} [id: {id}]"))
                 } else {
@@ -280,8 +300,13 @@ impl McpServer {
     }
 
     fn tool_note(&self, args: &Value) -> Result<String, String> {
-        let text = args.get("text").and_then(|t| t.as_str()).ok_or("text required")?;
-        let title = args.get("title").and_then(|t| t.as_str())
+        let text = args
+            .get("text")
+            .and_then(|t| t.as_str())
+            .ok_or("text required")?;
+        let title = args
+            .get("title")
+            .and_then(|t| t.as_str())
             .map(|s| s.to_string())
             .unwrap_or_else(|| text.chars().take(60).collect());
 
@@ -295,18 +320,30 @@ impl McpServer {
             crate::core::SourceType::Note,
             Vec::new(),
         );
-        crate::store::store_entry(&self.store, self.embedder.as_ref(), &entry).map_err(|e| e.to_string())?;
+        crate::store::store_entry(&self.store, self.embedder.as_ref(), &entry)
+            .map_err(|e| e.to_string())?;
         Ok(format!("Note saved [id: {}]", id.0))
     }
 
     fn tool_get_entry(&self, args: &Value) -> Result<String, String> {
-        let id = args.get("id").and_then(|i| i.as_str()).ok_or("id required")?;
+        let id = args
+            .get("id")
+            .and_then(|i| i.as_str())
+            .ok_or("id required")?;
         match self.store.get_entry(id).map_err(|e| e.to_string())? {
             Some(entry) => {
-                let mut out = format!("Title: {}\nAuthor: {}\nConfidence: {}\n\n{}\n",
-                    entry.title, entry.author.as_str(), entry.confidence, entry.content);
+                let mut out = format!(
+                    "Title: {}\nAuthor: {}\nConfidence: {}\n\n{}\n",
+                    entry.title,
+                    entry.author.as_str(),
+                    entry.confidence,
+                    entry.content
+                );
                 if !entry.derived_from.is_empty() {
-                    out.push_str(&format!("\nDerived from: {}\n", entry.derived_from.join(", ")));
+                    out.push_str(&format!(
+                        "\nDerived from: {}\n",
+                        entry.derived_from.join(", ")
+                    ));
                 }
                 Ok(out)
             }
@@ -315,10 +352,23 @@ impl McpServer {
     }
 
     fn tool_connect(&self, args: &Value) -> Result<String, String> {
-        let from = args.get("from").and_then(|f| f.as_str()).ok_or("from required")?;
-        let to = args.get("to").and_then(|t| t.as_str()).ok_or("to required")?;
-        let kind_str = args.get("kind").and_then(|k| k.as_str()).ok_or("kind required")?;
-        let note = args.get("note").and_then(|n| n.as_str()).unwrap_or("").to_string();
+        let from = args
+            .get("from")
+            .and_then(|f| f.as_str())
+            .ok_or("from required")?;
+        let to = args
+            .get("to")
+            .and_then(|t| t.as_str())
+            .ok_or("to required")?;
+        let kind_str = args
+            .get("kind")
+            .and_then(|k| k.as_str())
+            .ok_or("kind required")?;
+        let note = args
+            .get("note")
+            .and_then(|n| n.as_str())
+            .unwrap_or("")
+            .to_string();
 
         let kind = crate::core::ConnectionKind::from_wire(kind_str)
             .ok_or(format!("Invalid kind: {kind_str}"))?;
@@ -332,12 +382,17 @@ impl McpServer {
             confidence: 1.0,
             created_at: chrono::Utc::now(),
         };
-        self.store.add_connection(&conn).map_err(|e| e.to_string())?;
+        self.store
+            .add_connection(&conn)
+            .map_err(|e| e.to_string())?;
         Ok(format!("Connected {from} --{}--> {to}", kind_str))
     }
 
     fn tool_list_connections(&self, args: &Value) -> Result<String, String> {
-        let id = args.get("id").and_then(|i| i.as_str()).ok_or("id required")?;
+        let id = args
+            .get("id")
+            .and_then(|i| i.as_str())
+            .ok_or("id required")?;
         let conns = self.store.list_connections(id).map_err(|e| e.to_string())?;
 
         // Provenance recorded at write time lives in the entry's `derived_from`,
@@ -359,8 +414,13 @@ impl McpServer {
         }
         let mut out = String::new();
         for c in conns {
-            out.push_str(&format!("{} --{}--> {} ({})\n",
-                c.from, c.kind.as_str(), c.to, c.note));
+            out.push_str(&format!(
+                "{} --{}--> {} ({})\n",
+                c.from,
+                c.kind.as_str(),
+                c.to,
+                c.note
+            ));
         }
         for source in derived {
             out.push_str(&format!("{id} --derived_from--> {source}\n"));
@@ -369,16 +429,26 @@ impl McpServer {
     }
 
     fn tool_synthesize(&self, args: &Value) -> Result<String, String> {
-        let title = args.get("title").and_then(|t| t.as_str()).ok_or("title required")?;
-        let content = args.get("content").and_then(|c| c.as_str()).ok_or("content required")?;
+        let title = args
+            .get("title")
+            .and_then(|t| t.as_str())
+            .ok_or("title required")?;
+        let content = args
+            .get("content")
+            .and_then(|c| c.as_str())
+            .ok_or("content required")?;
         let agent = args.get("agent").and_then(|a| a.as_str()).unwrap_or("mcp");
-        let derived_from = args.get("derived_from")
+        let derived_from = args
+            .get("derived_from")
             .and_then(|d| d.as_array())
             .ok_or("derived_from array required")?
             .iter()
             .filter_map(|v| v.as_str().map(|s| s.to_string()))
             .collect();
-        let confidence = args.get("confidence").and_then(|c| c.as_f64()).unwrap_or(0.7) as f32;
+        let confidence = args
+            .get("confidence")
+            .and_then(|c| c.as_f64())
+            .unwrap_or(0.7) as f32;
 
         // Every cited source must exist, or the call fails.
         //
@@ -412,7 +482,8 @@ impl McpServer {
             derived_from,
             confidence,
         );
-        crate::store::store_entry(&self.store, self.embedder.as_ref(), &entry).map_err(|e| e.to_string())?;
+        crate::store::store_entry(&self.store, self.embedder.as_ref(), &entry)
+            .map_err(|e| e.to_string())?;
         Ok(format!("Synthesized [id: {}]", id.0))
     }
 }

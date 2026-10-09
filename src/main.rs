@@ -138,9 +138,14 @@ async fn main() -> anyhow::Result<()> {
             let config = pliny::config::Config::from_env();
             commands::stats(&config).await?;
         }
-        Command::Export { starred, collection, output } => {
+        Command::Export {
+            starred,
+            collection,
+            output,
+        } => {
             let config = pliny::config::Config::from_env();
-            commands::export_entries(&config, starred, collection.as_deref(), output.as_deref()).await?;
+            commands::export_entries(&config, starred, collection.as_deref(), output.as_deref())
+                .await?;
         }
         Command::Mcp => {
             let config = pliny::config::Config::from_env();
@@ -159,7 +164,11 @@ async fn main() -> anyhow::Result<()> {
             let config = pliny::config::Config::from_env();
             commands::reindex(&config)?;
         }
-        Command::Account { email, server_url, password } => {
+        Command::Account {
+            email,
+            server_url,
+            password,
+        } => {
             let config = pliny::config::Config::from_env();
             commands::account_setup(&config, &email, &server_url, &password).await?;
         }

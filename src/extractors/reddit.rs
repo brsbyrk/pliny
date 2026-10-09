@@ -94,7 +94,10 @@ impl Extractor for RedditExtractor {
             .as_ref()
             .map(|t| t.content.trim().to_string())
             .unwrap_or_default();
-        if title.is_empty() || title.eq_ignore_ascii_case("[removed]") || title.eq_ignore_ascii_case("[deleted]") {
+        if title.is_empty()
+            || title.eq_ignore_ascii_case("[removed]")
+            || title.eq_ignore_ascii_case("[deleted]")
+        {
             return Ok(None);
         }
 
@@ -312,8 +315,12 @@ mod tests {
 
     #[test]
     fn rss_url_strips_query_and_trailing_slash() {
-        let url = Url::parse("https://www.reddit.com/r/x/comments/abc/t/?share_id=1&utm=2").unwrap();
-        assert_eq!(rss_url(&url), "https://www.reddit.com/r/x/comments/abc/t.rss");
+        let url =
+            Url::parse("https://www.reddit.com/r/x/comments/abc/t/?share_id=1&utm=2").unwrap();
+        assert_eq!(
+            rss_url(&url),
+            "https://www.reddit.com/r/x/comments/abc/t.rss"
+        );
     }
 
     #[test]
@@ -347,5 +354,4 @@ mod tests {
     fn entities_are_decoded() {
         assert_eq!(html_to_text("a &amp;amp; b"), "a & b");
     }
-
 }

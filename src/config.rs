@@ -55,9 +55,15 @@ fn env_str(key: &str, default: &str) -> String {
 }
 
 fn env_u16(key: &str, default: u16) -> u16 {
-    std::env::var(key).ok().and_then(|v| v.parse().ok()).unwrap_or(default)
+    std::env::var(key)
+        .ok()
+        .and_then(|v| v.parse().ok())
+        .unwrap_or(default)
 }
 
 fn env_path(key: &str, default: PathBuf) -> PathBuf {
-    std::env::var(key).ok().map(PathBuf::from).unwrap_or(default)
+    std::env::var(key)
+        .ok()
+        .map(PathBuf::from)
+        .unwrap_or(default)
 }

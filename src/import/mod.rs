@@ -153,7 +153,11 @@ fn parse_bookmarks(content: &str) -> Vec<ImportedLink> {
             if url.starts_with("http") && !url.contains("javascript:") {
                 links.push(ImportedLink {
                     url: url.to_string(),
-                    title: if title.is_empty() { url.to_string() } else { title.to_string() },
+                    title: if title.is_empty() {
+                        url.to_string()
+                    } else {
+                        title.to_string()
+                    },
                     tags: Vec::new(),
                     created_at: None,
                 });
@@ -265,7 +269,11 @@ fn parse_whatsapp_time(stamp: &str) -> Option<chrono::DateTime<chrono::Utc>> {
     let month_first = sep == '/' && (time.contains("AM") || time.contains("PM"));
     let (day, month) = if month_first { (b, a) } else { (a, b) };
 
-    let year = if year_raw < 100 { 2000 + year_raw } else { year_raw };
+    let year = if year_raw < 100 {
+        2000 + year_raw
+    } else {
+        year_raw
+    };
 
     let time = time.trim();
     let (clock, meridiem) = match time.split_once(' ') {
@@ -297,7 +305,11 @@ fn links_in(text: &str, ts: chrono::DateTime<chrono::Utc>) -> Vec<ImportedLink> 
         .filter_map(clean_url)
         .map(|url| ImportedLink {
             url,
-            title: if title.is_empty() { String::new() } else { title.clone() },
+            title: if title.is_empty() {
+                String::new()
+            } else {
+                title.clone()
+            },
             tags: vec!["whatsapp".to_string()],
             created_at: Some(ts),
         })
@@ -333,7 +345,9 @@ fn parse_raindrop(content: &str) -> Vec<ImportedLink> {
     let tags_idx = columns.iter().position(|c| c == &"tags");
 
     for line in lines {
-        if line.trim().is_empty() { continue; }
+        if line.trim().is_empty() {
+            continue;
+        }
         let fields = parse_csv_line(line);
 
         let url = url_idx.and_then(|i| fields.get(i)).cloned();
@@ -355,7 +369,11 @@ fn parse_raindrop(content: &str) -> Vec<ImportedLink> {
             if url.starts_with("http") {
                 links.push(ImportedLink {
                     url: url.trim().to_string(),
-                    title: if title.is_empty() { url.trim().to_string() } else { title.trim().to_string() },
+                    title: if title.is_empty() {
+                        url.trim().to_string()
+                    } else {
+                        title.trim().to_string()
+                    },
                     tags,
                     created_at: None,
                 });
@@ -423,12 +441,19 @@ fn host_delay(host: &str) -> Duration {
 fn host_of(url: &str) -> String {
     url::Url::parse(url)
         .ok()
-        .and_then(|u| u.host_str().map(|h| h.trim_start_matches("www.").to_lowercase()))
+        .and_then(|u| {
+            u.host_str()
+                .map(|h| h.trim_start_matches("www.").to_lowercase())
+        })
         .unwrap_or_default()
 }
 
 /// Wait until this host is due again, honouring any penalty it has earned.
-async fn pace(host: &str, last: &HashMap<String, tokio::time::Instant>, backoff: &HashMap<String, Duration>) {
+async fn pace(
+    host: &str,
+    last: &HashMap<String, tokio::time::Instant>,
+    backoff: &HashMap<String, Duration>,
+) {
     let gap = host_delay(host) + backoff.get(host).copied().unwrap_or(Duration::ZERO);
     if let Some(prev) = last.get(host) {
         let elapsed = prev.elapsed();
@@ -454,7 +479,10 @@ pub async fn ingest_file(
         .user_agent("Pliny/0.1 Importer")
         .build()?;
 
-    let mut stats = ImportStats { total, ..Default::default() };
+    let mut stats = ImportStats {
+        total,
+        ..Default::default()
+    };
     let mut last: HashMap<String, tokio::time::Instant> = HashMap::new();
     let mut backoff: HashMap<String, Duration> = HashMap::new();
 
@@ -492,9 +520,16 @@ pub async fn ingest_file(
             Ok(None) => {
                 // Nothing extractable — keep the link rather than lose it.
                 let entry = crate::core::Entry {
-                    id: crate::core::EntryId(format!("import-{}", link.url.replace(|c: char| !c.is_alphanumeric(), "-"))),
+                    id: crate::core::EntryId(format!(
+                        "import-{}",
+                        link.url.replace(|c: char| !c.is_alphanumeric(), "-")
+                    )),
                     source_url: link.url.clone(),
-                    title: if link.title.is_empty() { link.url.clone() } else { link.title.clone() },
+                    title: if link.title.is_empty() {
+                        link.url.clone()
+                    } else {
+                        link.title.clone()
+                    },
                     content: format!(
                         "Saved from an import — the page had no extractable content.\n\n{}",
                         link.title
@@ -520,7 +555,10 @@ pub async fn ingest_file(
                 // A failed fetch — throttling included — slows this host down
                 // instead of stopping the run.
                 let current = backoff.get(&host).copied().unwrap_or(Duration::ZERO);
-                let next = std::cmp::min(current * 2 + Duration::from_secs(2), Duration::from_secs(90));
+                let next = std::cmp::min(
+                    current * 2 + Duration::from_secs(2),
+                    Duration::from_secs(90),
+                );
                 backoff.insert(host.clone(), next);
                 tracing::warn!("Extract error [{}]: {e}", link.url);
                 stats.errors += 1;
@@ -532,7 +570,11 @@ pub async fn ingest_file(
         if (i + 1) % 25 == 0 || i + 1 == total {
             println!(
                 "  {}/{}  imported {}  duplicates {}  errors {}",
-                i + 1, total, stats.imported, stats.duplicates, stats.errors
+                i + 1,
+                total,
+                stats.imported,
+                stats.duplicates,
+                stats.errors
             );
         }
     }
@@ -586,9 +628,15 @@ mod tests {
     /// appends to every link is part of the string and breaks extraction.
     #[test]
     fn whatsapp_strips_the_invisible_mark() {
-        assert!(WA_EXPORT.contains('\u{200e}'), "fixture must contain the mark");
+        assert!(
+            WA_EXPORT.contains('\u{200e}'),
+            "fixture must contain the mark"
+        );
         let links = parse_whatsapp(WA_EXPORT);
-        assert_eq!(links[0].url, "https://x.com/quant_arb/status/1707523027221528875");
+        assert_eq!(
+            links[0].url,
+            "https://x.com/quant_arb/status/1707523027221528875"
+        );
         assert!(!links[0].url.contains('\u{200e}'));
     }
 
@@ -609,7 +657,10 @@ mod tests {
         assert_eq!(links[2].url, "https://github.com/phylum-dev/birdcage");
         // The continuation is part of the same message, so same date.
         assert_eq!(links[2].created_at, links[2].created_at);
-        assert_eq!(links[2].created_at.unwrap().date_naive().to_string(), "2023-10-01");
+        assert_eq!(
+            links[2].created_at.unwrap().date_naive().to_string(),
+            "2023-10-01"
+        );
     }
 
     #[test]
@@ -678,7 +729,10 @@ mod tests {
         ));
         let links = parse_url_list(content);
         assert_eq!(links.len(), 2, "both URLs read, the comment skipped");
-        assert_eq!(links[0].url, "https://reddit.com/r/algotrading/s/LfNQTdTMsl");
+        assert_eq!(
+            links[0].url,
+            "https://reddit.com/r/algotrading/s/LfNQTdTMsl"
+        );
     }
 
     /// Whatever the failure-list writer emits must parse back, or the retry

@@ -4,9 +4,9 @@
 //! (Argon2id) and the database is encrypted with AES-256-GCM. Only the
 //! ciphertext and a random salt are ever uploaded.
 
-use anyhow::{bail, Result};
 use aes_gcm::aead::{Aead, KeyInit};
 use aes_gcm::{Aes256Gcm, Nonce};
+use anyhow::{bail, Result};
 use argon2::Argon2;
 use rand::RngCore;
 
@@ -49,7 +49,8 @@ pub fn generate_salt() -> [u8; 16] {
 
 /// Encrypt `plaintext` with AES-256-GCM. Returns `nonce (12B) || ciphertext || tag`.
 pub fn encrypt(key: &[u8; 32], plaintext: &[u8]) -> Result<Vec<u8>> {
-    let cipher = Aes256Gcm::new_from_slice(key).map_err(|_| anyhow::anyhow!("invalid key length"))?;
+    let cipher =
+        Aes256Gcm::new_from_slice(key).map_err(|_| anyhow::anyhow!("invalid key length"))?;
 
     let mut nonce_bytes = [0u8; 12];
     rand::thread_rng().fill_bytes(&mut nonce_bytes);
@@ -72,7 +73,8 @@ pub fn decrypt(key: &[u8; 32], data: &[u8]) -> Result<Vec<u8>> {
         bail!("ciphertext too short");
     }
     let (nonce_bytes, ciphertext) = data.split_at(12);
-    let cipher = Aes256Gcm::new_from_slice(key).map_err(|_| anyhow::anyhow!("invalid key length"))?;
+    let cipher =
+        Aes256Gcm::new_from_slice(key).map_err(|_| anyhow::anyhow!("invalid key length"))?;
     let nonce = Nonce::from_slice(nonce_bytes);
 
     cipher
