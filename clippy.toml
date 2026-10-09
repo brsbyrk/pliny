@@ -1,0 +1,10 @@
+# clippy configuration. Keep msrv in step with Cargo.toml rust-version so clippy's
+# suggestions never propose an API newer than the crate supports.
+#
+# Floor is 1.87, raised from 1.85 on 2026-10-07. The number is the newest API the house actually
+# relies on, not a preference: a Rust 2024 crate here uses `usize::is_multiple_of` (stable 1.87)
+# deliberately, as a NON-OPERATOR form, so it adds no `%` to that crate's `arithmetic_side_effects`
+# ratchet. At 1.85 clippy raises `incompatible_msrv` in shipped code and the only ways out are to
+# grow the ratchet or to suppress the lint -- both worse than moving one number. Raise this when a
+# house crate reaches for something newer; it costs nothing to be current on a 1.96 toolchain.
+msrv = "1.87"
