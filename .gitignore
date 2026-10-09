@@ -24,3 +24,8 @@ node_modules/
 
 # Hermes agent artifacts
 .hermes/
+
+# Working artifacts (reports, screenshots, scratch output). Kept on disk, not in
+# the repo: they are binaries, they grow, and screenshots of the knowledge base
+# would publish what its owner reads.
+/out/

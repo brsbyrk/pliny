@@ -97,3 +97,50 @@ The unit's git identity is set, but the remote is HTTPS and the SSH key is
 **not registered** with GitHub, so `git push` from here fails. To enable it, add
 the server's public key (`~/.ssh/id_ed25519_github.pub`) under GitHub →
 Settings → SSH and GPG keys. Until then, push from the Mac and `git pull` here.
+
+## Exposing Pliny to an agent over MCP
+
+`pliny mcp` speaks JSON-RPC over stdio and exposes seven tools: `search`,
+`ingest`, `note`, `get_entry`, `connect`, `list_connections`, `synthesize`.
+
+The knowledge base lives on the server, so the MCP server has to run there.
+Wiring it from another machine is a stdio bridge over SSH:
+
+```
+ssh -o ConnectTimeout=10 -o BatchMode=yes -o ServerAliveInterval=30 \
+    brs@192.168.1.106 /home/brs/bin/pliny-mcp
+```
+
+`~/bin/pliny-mcp` on the server is a two-line wrapper whose only job is to pin
+the canonical directories:
+
+```sh
+export PLINY_DATA_DIR=/data/pliny
+export PLINY_MODEL_DIR=/data/pliny/models
+exec /home/brs/workspace/pliny/target/release/pliny mcp
+```
+
+Without those exports `pliny` resolves OS-default data paths and the agent sees
+an empty knowledge base — a silent, confusing failure.
+
+For Hermes, register it with the CLI (never hand-edit `config.yaml`):
+
+```sh
+hermes mcp add pliny --command ssh --connect-timeout 90 \
+  --args -o ConnectTimeout=10 -o BatchMode=yes -o ServerAliveInterval=30 \
+         brs@192.168.1.106 /home/brs/bin/pliny-mcp
+```
+
+It prompts once to enable tools — answer `y`. MCP servers are connected at
+startup, so a new session is needed, or `/reload-mcp` in an open one.
+
+**Why a wrapper rather than inlining the env in the `ssh` argument:** the local
+`env:` key in an MCP server config applies to the *local* subprocess (here,
+`ssh`), not to the remote command. Anything the remote side needs must be set
+remotely.
+
+**Logs must go to stderr.** A stdio JSON-RPC server may write only protocol
+messages to stdout; one INFO line makes a strict client see malformed JSON. The
+tracing subscriber is therefore initialised with `.with_writer(std::io::stderr)`
+in `src/main.rs`.
+
