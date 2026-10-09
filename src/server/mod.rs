@@ -23,8 +23,11 @@ struct Assets;
 
 /// Shared application state.
 pub struct AppState {
+    /// Shared handle to the SQLite store behind every request.
     pub store: Arc<Store>,
+    /// Loaded embedding model; `None` when search falls back to keywords.
     pub embedder: Option<Arc<crate::search::Embedder>>,
+    /// Directory holding the database and the sync config.
     pub data_dir: std::path::PathBuf,
 }
 
@@ -109,29 +112,42 @@ pub async fn serve(config: &Config) -> Result<()> {
 
 // ── Route handlers ─────────────────────────────────────────────
 
+/// Liveness probe: returns `status: ok` with the crate version.
 async fn health() -> Json<serde_json::Value> {
     Json(serde_json::json!({"status": "ok", "version": env!("CARGO_PKG_VERSION")}))
 }
 
 #[derive(Deserialize)]
+/// Filters and paging for the entry listing and search endpoint.
 struct SearchQuery {
+    /// Free-text query; when empty, the most recent entries are listed instead.
     q: Option<String>,
     #[serde(default = "default_limit")]
+    /// Maximum entries per page; defaults to `default_limit`.
     limit: usize,
     #[serde(default)]
+    /// 1-based page number, echoed back in the response.
     page: usize,
     #[serde(default)]
+    /// Inclusive lower bound on `created_at`, as an ISO-8601 date string.
     from: Option<String>,
     #[serde(default)]
+    /// Inclusive upper bound on `created_at`, as an ISO-8601 date string.
     to: Option<String>,
     #[serde(default)]
+    /// When true, return only starred entries.
     starred: Option<bool>,
 }
 
+/// Page size used when the client omits `limit` (24 entries).
 fn default_limit() -> usize {
     24
 }
 
+/// List or search entries. An empty `q` lists the most recent entries
+/// (narrowed by `from`/`to` and `starred`); a non-empty `q` runs hybrid
+/// keyword+vector search when the embedder is loaded, else FTS5.
+/// Returns 500 when the underlying store query fails.
 async fn search(
     State(state): State<Arc<AppState>>,
     Query(params): Query<SearchQuery>,
@@ -183,7 +199,9 @@ async fn search(
 }
 
 #[derive(Deserialize)]
+/// Request body for `POST /api/ingest/add-url`.
 struct IngestRequest {
+    /// URL to fetch, extract and store.
     url: String,
 }
 
@@ -195,6 +213,11 @@ fn ingest_error(status: StatusCode, message: &str) -> (StatusCode, Json<serde_js
     )
 }
 
+/// Fetch and store the entry behind `body.url`.
+///
+/// Answers `ingested`, `duplicate` for an already-stored URL, or
+/// `no_content` when the page holds nothing extractable; 502 when the
+/// fetch fails, 500 when the entry cannot be stored.
 async fn ingest(
     State(state): State<Arc<AppState>>,
     Json(body): Json<IngestRequest>,
@@ -232,6 +255,7 @@ async fn ingest(
     }
 }
 
+/// Return the total number of stored entries.
 async fn stats(State(state): State<Arc<AppState>>) -> Result<Json<serde_json::Value>, StatusCode> {
     let count = state
         .store
@@ -241,12 +265,17 @@ async fn stats(State(state): State<Arc<AppState>>) -> Result<Json<serde_json::Va
 }
 
 #[derive(Deserialize)]
+/// Request body for `POST /api/notes`.
 struct NoteRequest {
+    /// Note body; the title is derived from its first line when omitted.
     content: String,
     #[serde(default)]
+    /// Optional note title; when `None`, falls back to the first content line.
     title: Option<String>,
 }
 
+/// Create a text note from `body.content`, deriving an id from the title.
+/// Returns `created` with the new entry id; 500 when storage fails.
 async fn create_note(
     State(state): State<Arc<AppState>>,
     Json(body): Json<NoteRequest>,
@@ -293,6 +322,8 @@ async fn create_note(
     ))
 }
 
+/// Return one entry by id as JSON, or `{"error":"not_found"}` when absent.
+/// 500 when the lookup itself fails.
 async fn get_entry(
     State(state): State<Arc<AppState>>,
     axum::extract::Path(id): axum::extract::Path<String>,
@@ -320,13 +351,17 @@ async fn get_entry(
 }
 
 #[derive(Deserialize)]
+/// Request body for patching an entry's title and content.
 struct UpdateBody {
     #[serde(default)]
+    /// Replacement title; `None` keeps the current value.
     title: Option<String>,
     #[serde(default)]
+    /// Replacement content; `None` keeps the current value.
     content: Option<String>,
 }
 
+/// Delete the entry with the given id; reports whether a row was removed.
 async fn delete_entry(
     State(state): State<Arc<AppState>>,
     axum::extract::Path(id): axum::extract::Path<String>,
@@ -338,6 +373,8 @@ async fn delete_entry(
     Ok(Json(serde_json::json!({"deleted": deleted})))
 }
 
+/// Apply a partial title/content update to the entry with the given id.
+/// 404 when the entry is missing, 500 when the update fails.
 async fn update_entry(
     State(state): State<Arc<AppState>>,
     axum::extract::Path(id): axum::extract::Path<String>,
@@ -360,6 +397,7 @@ async fn update_entry(
     Ok(Json(serde_json::json!({"updated": updated})))
 }
 
+/// Flip the starred flag on the entry with the given id; reports the new value.
 async fn toggle_star(
     State(state): State<Arc<AppState>>,
     axum::extract::Path(id): axum::extract::Path<String>,
@@ -371,6 +409,8 @@ async fn toggle_star(
     Ok(Json(serde_json::json!({"starred": starred})))
 }
 
+/// List every typed connection touching the entry with the given id, as
+/// objects carrying from/to ids, kind, author, note and confidence.
 async fn list_connections(
     State(state): State<Arc<AppState>>,
     axum::extract::Path(id): axum::extract::Path<String>,
@@ -396,14 +436,21 @@ async fn list_connections(
 }
 
 #[derive(Deserialize)]
+/// Request body for `POST /api/connections`.
 struct ConnectionBody {
+    /// Source entry id.
     from: String,
+    /// Target entry id.
     to: String,
+    /// Connection kind in wire form; 400 when it is not recognised.
     kind: String,
     #[serde(default)]
+    /// Free-text explanation of the link; empty when omitted.
     note: String,
 }
 
+/// Create a typed connection between two entries. 400 when `kind` is not a
+/// recognised connection kind, 500 when the store write fails.
 async fn create_connection(
     State(state): State<Arc<AppState>>,
     Json(body): Json<ConnectionBody>,
@@ -425,6 +472,7 @@ async fn create_connection(
     Ok(Json(serde_json::json!({"created": true})))
 }
 
+/// Return one randomly chosen entry as a summary, or 404 when the base is empty.
 async fn random(State(state): State<Arc<AppState>>) -> Result<Json<serde_json::Value>, StatusCode> {
     let entry = state
         .store
@@ -439,6 +487,7 @@ async fn random(State(state): State<Arc<AppState>>) -> Result<Json<serde_json::V
     }
 }
 
+/// Return entries created on today's month and day in earlier years.
 async fn on_this_day(
     State(state): State<Arc<AppState>>,
 ) -> Result<Json<serde_json::Value>, StatusCode> {
@@ -458,6 +507,10 @@ async fn on_this_day(
 /// floor the sidebar shows its empty state instead of listing noise.
 const RELATED_MIN_SCORE: f32 = 0.30;
 
+/// Return up to five entries most similar to the entry with the given id.
+/// Uses vector similarity when the embedder is loaded, else title-keyword
+/// FTS5; an empty list when the entry is missing or nothing clears the
+/// similarity floor.
 async fn related_entries(
     State(state): State<Arc<AppState>>,
     axum::extract::Path(id): axum::extract::Path<String>,
@@ -517,11 +570,15 @@ async fn related_entries(
 // ── Static file serving ────────────────────────────────────────
 
 #[derive(Deserialize)]
+/// Request body shared by the collection endpoints.
 struct CollectionBody {
+    /// Collection name; required when creating a collection.
     name: Option<String>,
+    /// Entry id; required when adding an entry to a collection.
     entry_id: Option<String>,
 }
 
+/// List every collection with its id, name and entry count.
 async fn list_collections(
     State(state): State<Arc<AppState>>,
 ) -> Result<Json<serde_json::Value>, StatusCode> {
@@ -536,6 +593,7 @@ async fn list_collections(
     Ok(Json(serde_json::json!({"collections": items})))
 }
 
+/// Create a named collection. 400 when `name` is missing, 500 on failure.
 async fn create_collection(
     State(state): State<Arc<AppState>>,
     Json(body): Json<CollectionBody>,
@@ -548,6 +606,8 @@ async fn create_collection(
     Ok(Json(serde_json::json!({"id": id, "name": name})))
 }
 
+/// Add the entry `entry_id` to the collection in the path. 400 when the
+/// body omits `entry_id`, 500 when the store call fails.
 async fn add_to_collection(
     State(state): State<Arc<AppState>>,
     axum::extract::Path(id): axum::extract::Path<String>,
@@ -561,14 +621,19 @@ async fn add_to_collection(
     Ok(Json(serde_json::json!({"added": added})))
 }
 
+/// Serve the dashboard's `index.html`.
 async fn serve_index() -> impl IntoResponse {
     serve_asset("index.html")
 }
 
+/// SPA fallback: serve the asset at the request path, defaulting to index.html.
 async fn serve_frontend(req: axum::http::Request<axum::body::Body>) -> impl IntoResponse {
     serve_asset(req.uri().path())
 }
 
+/// Serve an embedded asset by path, setting the content type from its
+/// extension. An unknown path falls back to index.html for client-side
+/// routing; if that is missing too, answers 404.
 fn serve_asset(path: &str) -> Response {
     let path = path.trim_start_matches('/');
 
@@ -612,14 +677,20 @@ fn serve_asset(path: &str) -> Response {
 // ── Sync (zero-knowledge backup) handlers ────────────────────────
 
 #[derive(Deserialize)]
+/// Request body for `POST /api/sync/account`.
 struct SyncAccountBody {
+    /// Account email; lower-cased before registration.
     email: String,
+    /// Backup server base URL; a trailing slash is stripped.
     server_url: String,
+    /// Account password; must be at least 8 characters.
     password: String,
 }
 
 #[derive(Deserialize)]
+/// Request body carrying the password for backup and restore.
 struct SyncPasswordBody {
+    /// Password that unlocks the sync account's encryption key.
     password: String,
 }
 
