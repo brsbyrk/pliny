@@ -92,11 +92,19 @@ enum Command {
 
 #[tokio::main]
 async fn main() -> anyhow::Result<()> {
+    // Logs go to STDERR, never stdout.
+    //
+    // `pliny mcp` speaks JSON-RPC over stdout, one message per line. The default
+    // writer is stdout, so a single INFO line lands in the middle of the protocol
+    // stream: measured at 134 bytes of "Embedder loaded" on stdout with stderr
+    // empty. Tolerant clients skip it; a strict one sees malformed JSON-RPC and
+    // reports a broken server. Logs belong on stderr for a CLI too.
     tracing_subscriber::fmt()
         .with_env_filter(
             tracing_subscriber::EnvFilter::try_from_default_env()
                 .unwrap_or_else(|_| "pliny=info".into()),
         )
+        .with_writer(std::io::stderr)
         .init();
 
     let cli = Cli::parse();
