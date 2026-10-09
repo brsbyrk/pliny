@@ -671,6 +671,19 @@ export default function App() {
               </div>
               </div>
               <aside className="overflow-y-auto border-t md:border-t-0 md:border-l px-6 py-5 bg-muted/20">
+              {(detail.derived_from?.length ?? 0) > 0 && (
+                <div className="mb-5">
+                  <h4 className="text-xs font-medium text-muted-foreground mb-2">Provenance</h4>
+                  <div className="flex flex-col gap-1.5">
+                    {detail.derived_from!.map((src, i) => (
+                      <div key={i} className="flex items-center gap-2 text-xs text-muted-foreground">
+                        <span className="text-primary/70">derived from</span>
+                        <a href="#" onClick={(e) => { e.preventDefault(); openDetail({ id: src, title: src, source_url: '', source_type: 'note', created_at: '', snippet: '', starred: false }); }} className="hover:text-foreground truncate">{src}</a>
+                      </div>
+                    ))}
+                  </div>
+                </div>
+              )}
               {connections.length > 0 && (
                 <div className="mb-5">
                   <h4 className="text-xs font-medium text-muted-foreground mb-2">Connections</h4>

@@ -339,13 +339,31 @@ impl McpServer {
     fn tool_list_connections(&self, args: &Value) -> Result<String, String> {
         let id = args.get("id").and_then(|i| i.as_str()).ok_or("id required")?;
         let conns = self.store.list_connections(id).map_err(|e| e.to_string())?;
-        if conns.is_empty() {
+
+        // Provenance recorded at write time lives in the entry's `derived_from`,
+        // not in the connections table. Reading only the table answered
+        // "No connections." for every synthesized insight — so the one thing this
+        // product exists to show was invisible to the tool built to show it.
+        //
+        // Derived here rather than written into the table by `synthesize`: one
+        // stored source, one view built from it, so the two cannot drift apart.
+        let derived: Vec<String> = self
+            .store
+            .get_entry(id)
+            .map_err(|e| e.to_string())?
+            .map(|e| e.derived_from)
+            .unwrap_or_default();
+
+        if conns.is_empty() && derived.is_empty() {
             return Ok("No connections.".to_string());
         }
         let mut out = String::new();
         for c in conns {
             out.push_str(&format!("{} --{}--> {} ({})\n",
                 c.from, c.kind.as_str(), c.to, c.note));
+        }
+        for source in derived {
+            out.push_str(&format!("{id} --derived_from--> {source}\n"));
         }
         Ok(out)
     }
@@ -361,6 +379,27 @@ impl McpServer {
             .filter_map(|v| v.as_str().map(|s| s.to_string()))
             .collect();
         let confidence = args.get("confidence").and_then(|c| c.as_f64()).unwrap_or(0.7) as f32;
+
+        // Every cited source must exist, or the call fails.
+        //
+        // Measured before this guard: `derived_from` listing two ids that were
+        // never ingested was accepted and stored with confidence 0.9 — a receipt
+        // for a source that does not exist. `connect` refuses that (the foreign
+        // key catches it), and the tool that exists to produce receipts must not
+        // be the lax one. An insight's whole value is that its provenance is
+        // checkable; a citation that resolves to nothing makes it unverifiable
+        // while still looking trustworthy.
+        let derived_from: Vec<String> = derived_from;
+        if derived_from.is_empty() {
+            return Err("derived_from must name at least one source".to_string());
+        }
+        for source in &derived_from {
+            match self.store.exists(source) {
+                Ok(true) => {}
+                Ok(false) => return Err(format!("derived_from id not found: {source}")),
+                Err(e) => return Err(format!("could not verify {source}: {e}")),
+            }
+        }
 
         // Same reason as `note`: a per-second id collapses several insights
         // written in one turn into one entry.

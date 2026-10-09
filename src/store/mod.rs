@@ -70,6 +70,21 @@ impl Store {
             .map_err(Into::into)
     }
 
+    /// Does an entry with this id exist?
+    ///
+    /// `synthesize` must not be able to cite a source that does not exist. A
+    /// receipt pointing at nothing is worse than no receipt: it looks
+    /// trustworthy. `connect` already refuses a bogus id because the foreign key
+    /// catches it, and an insight's own sources deserve the same guarantee.
+    pub fn exists(&self, id: &str) -> Result<bool> {
+        let conn = self.conn();
+        Ok(conn.query_row(
+            "SELECT COUNT(*) > 0 FROM entries WHERE id = ?1",
+            rusqlite::params![id],
+            |r| r.get(0),
+        )?)
+    }
+
     /// Delete an entry by ID. Returns true if it existed.
     pub fn delete(&self, id: &str) -> Result<bool> {
         let conn = self.conn();
@@ -595,6 +610,26 @@ mod tests {
         assert!(store.insert(&a).unwrap(), "first insert must store");
         assert!(!store.insert(&b).unwrap(), "the same id must report a duplicate");
         assert_eq!(store.count().unwrap(), 1, "and must not have stored a second row");
+    }
+
+    /// `synthesize` refuses to cite a source that does not exist, and this is
+    /// the check it uses. Before it: `derived_from` naming two ids that were
+    /// never ingested was accepted and stored at confidence 0.9 — a receipt for
+    /// a source that is not there.
+    #[test]
+    fn exists_reports_presence_and_absence() {
+        let store = Store::open_in_memory().unwrap();
+        let e = Entry::captured(
+            EntryId("note-1".into()),
+            String::new(),
+            "T".into(),
+            "body".into(),
+            SourceType::Note,
+            Vec::new(),
+        );
+        store.insert(&e).unwrap();
+        assert!(store.exists("note-1").unwrap(), "a stored id must be found");
+        assert!(!store.exists("never-ingested").unwrap(), "a phantom id must not");
     }
 
     /// Fusion must RECALL, not only re-rank. A semantic hit with no keyword
