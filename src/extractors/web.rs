@@ -7,6 +7,7 @@ use url::Url;
 
 use crate::core::{Author, Entry, EntryId, Extractor, SourceType};
 
+/// Catch-all source for ordinary articles, extracted from the page HTML with readability.
 pub struct WebExtractor;
 
 #[async_trait]

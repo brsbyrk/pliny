@@ -13,6 +13,7 @@ use url::Url;
 
 use crate::core::{Author, Entry, EntryId, Extractor, SourceType};
 
+/// YouTube source: reads the oembed metadata and, when available, the auto-generated transcript.
 pub struct YouTubeExtractor;
 
 #[async_trait]
@@ -84,10 +85,12 @@ impl Extractor for YouTubeExtractor {
     }
 }
 
+/// Browser-like `User-Agent`; the watch page and caption tracks are served to this.
 const USER_AGENT: &str = "Mozilla/5.0 (compatible; Pliny/0.1; +https://github.com/brsbyrk/pliny)";
 
 // ── Video ID extraction ────────────────────────────────────────
 
+/// Pull the 11-character video id out of a watch, `youtu.be` or `/shorts/` URL. `None` when the URL names no video.
 fn extract_video_id(url: &Url) -> Option<String> {
     let host = url.host_str()?;
 
@@ -130,6 +133,7 @@ fn extract_video_id(url: &Url) -> Option<String> {
 
 // ── Transcript fetching (timedtext API) ─────────────────────────
 
+/// Fetch the auto-generated English captions and flatten them to plain text. `None` when the video has no caption track or any step fails.
 async fn fetch_transcript(client: &reqwest::Client, video_id: &str) -> Option<String> {
     // YouTube's timedtext API for auto-generated English captions
     let url = format!("https://www.youtube.com/watch?v={video_id}");
@@ -222,6 +226,7 @@ fn parse_timedtext(xml: &str) -> Result<String> {
     Ok(lines.join(" "))
 }
 
+/// Replace the XML entities YouTube emits inside caption text with the characters they stand for.
 fn decode_xml_entities(s: &str) -> String {
     s.replace("&amp;", "&")
         .replace("&lt;", "<")
@@ -236,11 +241,15 @@ fn decode_xml_entities(s: &str) -> String {
 // ── API types ──────────────────────────────────────────────────
 
 #[derive(Debug, Deserialize)]
+/// The oembed JSON YouTube returns for a video.
 struct OEmbed {
+    /// Video title.
     title: String,
     #[serde(rename = "author_name")]
+    /// Channel name that published the video.
     author_name: String,
     #[serde(default)]
+    /// Video description; `None` when the video has none.
     description: Option<String>,
 }
 

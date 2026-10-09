@@ -15,6 +15,7 @@ use url::Url;
 
 use crate::core::{Author, Entry, EntryId, Extractor, SourceType};
 
+/// X/Twitter source: scrapes the post's `og:meta` tags and enriches with the fxtwitter API.
 pub struct XExtractor;
 
 #[async_trait]
@@ -190,6 +191,7 @@ impl Extractor for XExtractor {
     }
 }
 
+/// Browser-like `User-Agent`; X serves the `og:` tags to this.
 const USER_AGENT: &str = "Mozilla/5.0 (compatible; Pliny/0.1; +https://github.com/brsbyrk/pliny)";
 
 // ── og:description parsing ──────────────────────────────────────
@@ -232,51 +234,73 @@ fn extract_tweet_id(url: &str) -> Option<String> {
 // ── fxtwitter API types ─────────────────────────────────────────
 
 #[derive(Debug, Deserialize)]
+/// Top-level fxtwitter `/status/{id}` response: the post plus the rest of its thread.
 struct FxTwitterResponse {
+    /// The post the URL names.
     tweet: FxTweet,
     #[serde(default)]
+    /// Every other post in the thread; empty when the post stands alone.
     thread: Vec<FxThreadTweet>,
 }
 
 #[derive(Debug, Deserialize)]
+/// One post that follows in a thread.
 struct FxThreadTweet {
+    /// Numeric post id.
     id: String,
+    /// Full text of the post.
     text: String,
+    /// Who wrote it.
     author: FxAuthor,
 }
 
 #[derive(Debug, Deserialize)]
+/// The post itself, with its author, media and engagement.
 struct FxTweet {
+    /// Full text of the post.
     text: String,
+    /// Who wrote it.
     author: FxAuthor,
     #[serde(default)]
+    /// Attached photos; empty when the post has none.
     media: FxMedia,
     #[serde(default)]
+    /// Like and retweet counts.
     public_metrics: FxMetrics,
 }
 
 #[derive(Debug, Deserialize)]
+/// A post author as the API names them.
 struct FxAuthor {
+    /// Display name, e.g. `Andrej Karpathy`.
     name: String,
+    /// Handle without the leading `@`.
     screen_name: String,
 }
 
 #[derive(Debug, Default, Deserialize)]
+/// Media attached to a post; empty when the API omits the field.
 struct FxMedia {
     #[serde(default)]
+    /// Photos attached to the post.
     photos: Vec<FxPhoto>,
 }
 
 #[derive(Debug, Deserialize)]
+/// One photo attached to a post.
 struct FxPhoto {
+    /// Direct image URL; `None` when the API omits it.
     url: Option<String>,
 }
 
 #[derive(Debug, Default, Deserialize)]
+/// Engagement counts; an absent field deserialises to zero.
 struct FxMetrics {
     #[serde(default)]
+    /// Number of likes.
     like_count: u64,
     #[serde(default)]
+    /// Number of retweets.
     retweet_count: u64,
 }
 
