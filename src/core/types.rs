@@ -180,6 +180,8 @@ pub enum Author {
 }
 
 impl Author {
+    /// Wire form stored in the database: `"human"`, or `"agent:<name>"` for an
+    /// agent.
     pub fn as_str(&self) -> String {
         match self {
             Author::Human => "human".to_string(),
@@ -187,6 +189,8 @@ impl Author {
         }
     }
 
+    /// Parse the wire form back. Anything without the `agent:` prefix is
+    /// treated as `Human`.
     pub fn from_wire(s: &str) -> Self {
         if let Some(name) = s.strip_prefix("agent:") {
             Author::Agent(name.to_string())
@@ -210,6 +214,8 @@ pub enum ConnectionKind {
 }
 
 impl ConnectionKind {
+    /// Stable wire string stored in the database (`"supports"`,
+    /// `"derived_from"`, …).
     pub fn as_str(&self) -> &'static str {
         match self {
             ConnectionKind::Supports => "supports",
@@ -219,6 +225,8 @@ impl ConnectionKind {
         }
     }
 
+    /// Parse a wire string into a kind, or `None` when it is unrecognised so a
+    /// corrupt row surfaces instead of being guessed at.
     pub fn from_wire(s: &str) -> Option<Self> {
         match s {
             "supports" => Some(ConnectionKind::Supports),
@@ -233,24 +241,38 @@ impl ConnectionKind {
 /// A typed connection between two entries.
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct Connection {
+    /// Entry the relationship starts from (the subject).
     pub from: EntryId,
+    /// Entry the relationship points to (the object).
     pub to: EntryId,
+    /// What `from` does to `to` — supports, contradicts, and so on.
     pub kind: ConnectionKind,
+    /// Who asserted the connection — a human or an agent.
     pub author: Author,
+    /// Free-text justification for the link; may be empty.
     pub note: String,
+    /// Confidence in the link, 0.0-1.0.
     pub confidence: f32,
+    /// When the connection was recorded (UTC).
     pub created_at: chrono::DateTime<chrono::Utc>,
 }
 
 /// A captured knowledge entry — the central data type.
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct Entry {
+    /// Stable id derived from the source URL or the write; primary key in the store.
     pub id: EntryId,
+    /// URL the entry was captured from; empty for notes and synthesized entries.
     pub source_url: String,
+    /// Display title — the page title, the head of a tweet, or user-supplied text.
     pub title: String,
+    /// Full extracted text body.
     pub content: String,
+    /// Which extractor produced this entry.
     pub source_type: SourceType,
+    /// User and auto tags; empty when the entry is untagged.
     pub tags: Vec<String>,
+    /// Capture time, in UTC.
     pub created_at: chrono::DateTime<chrono::Utc>,
     /// Who wrote this — human capture vs. AI synthesis
     pub author: Author,

@@ -14,7 +14,9 @@ use serde::{Deserialize, Serialize};
 /// The account's sync-server credentials (stored locally, plaintext password never persisted).
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct SyncConfig {
+    /// Base URL of the sync server, e.g. `https://sync.example.com`.
     pub server_url: String,
+    /// Email of the account on that server — the login identifier.
     pub email: String,
     /// Argon2 salt for encryption-key derivation (not secret, stored locally only).
     pub salt: Vec<u8>,

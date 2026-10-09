@@ -12,14 +12,21 @@ use std::path::PathBuf;
 /// All tunable values. No hardcoded paths anywhere else.
 #[derive(Debug, Clone)]
 pub struct Config {
+    /// Directory holding the SQLite database and other local data.
     pub data_dir: PathBuf,
+    /// TCP port the HTTP dashboard binds to. Default 3131.
     pub port: u16,
+    /// Interface the HTTP dashboard binds to. Default `0.0.0.0` (all interfaces).
     pub bind_host: String,
+    /// DeepSeek API key enabling synthesis; `None` when unset, which disables it.
     pub deepseek_api_key: Option<String>,
+    /// Directory holding the ONNX embedding model (`all-MiniLM-L6-v2/`).
     pub model_dir: PathBuf,
 }
 
 impl Config {
+    /// Build the config from the environment, falling back to OS-convention
+    /// defaults for anything unset.
     pub fn from_env() -> Self {
         let default_data = dirs::data_dir()
             .unwrap_or_else(|| PathBuf::from("."))
@@ -50,10 +57,12 @@ pub fn model_dir() -> Option<PathBuf> {
     Some(path)
 }
 
+/// Read `key` from the environment, or return `default` when it is unset.
 fn env_str(key: &str, default: &str) -> String {
     std::env::var(key).unwrap_or_else(|_| default.to_string())
 }
 
+/// Read `key` as a `u16`, or return `default` when it is unset or unparseable.
 fn env_u16(key: &str, default: u16) -> u16 {
     std::env::var(key)
         .ok()
@@ -61,6 +70,7 @@ fn env_u16(key: &str, default: u16) -> u16 {
         .unwrap_or(default)
 }
 
+/// Read `key` as a filesystem path, or return `default` when it is unset.
 fn env_path(key: &str, default: PathBuf) -> PathBuf {
     std::env::var(key)
         .ok()
