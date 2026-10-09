@@ -8,8 +8,11 @@ use crate::store::Store;
 
 /// Monitor RSS/Atom feeds, auto-ingesting new entries.
 pub struct FeedMonitor {
+    /// Feed URLs to poll, in the order they appear in the feeds file.
     feeds: Vec<String>,
+    /// Time between full polling passes.
     poll_interval: Duration,
+    /// Embedding model shared with the write path; None stores entries without embeddings.
     embedder: Option<std::sync::Arc<crate::search::Embedder>>,
 }
 
@@ -68,6 +71,7 @@ impl FeedMonitor {
         Ok(stats)
     }
 
+    /// Fetch and parse one feed, ingesting each entry's link that is not already stored. The returned counts cover this feed alone; a fetch or parse failure is an Err.
     async fn poll_feed(
         &self,
         client: &reqwest::Client,
@@ -163,11 +167,16 @@ impl FeedMonitor {
     }
 }
 
+/// Totals from one polling pass over every feed.
 #[derive(Debug, Default)]
 pub struct FeedStats {
+    /// Feeds polled without a top-level error.
     pub feeds_polled: usize,
+    /// Entries seen across the polled feeds.
     pub entries_found: usize,
+    /// Entries newly stored.
     pub entries_new: usize,
+    /// Feeds, fetches or extractions that failed.
     pub errors: usize,
 }
 

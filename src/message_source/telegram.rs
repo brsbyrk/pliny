@@ -11,45 +11,68 @@ use crate::store::Store;
 
 /// Telegram bot using long polling (no webhook needed).
 pub struct TelegramBot {
+    /// Bot API token that identifies the bot.
     token: String,
+    /// Shared HTTP client for the Telegram API.
     client: Client,
+    /// Knowledge base written to on capture.
     store: Arc<Store>,
+    /// Embedding model used when storing captures; None stores without embeddings.
     embedder: Option<Arc<crate::search::Embedder>>,
+    /// Last processed update id; polling resumes after it so no update is handled twice.
     offset: TokioMutex<i64>,
 }
 
+/// Envelope of a `getUpdates` reply.
 #[derive(Debug, Deserialize)]
 struct TgResponse {
+    /// Whether the API accepted the call.
     ok: bool,
+    /// The batch of updates, absent when the call failed or nothing arrived.
     result: Option<Vec<TgUpdate>>,
 }
 
+/// One element of a `getUpdates` batch.
 #[derive(Debug, Deserialize)]
 struct TgUpdate {
+    /// Telegram's monotonic update id; drives the polling offset.
     update_id: i64,
+    /// A private or group message, when the update carries one.
     message: Option<TgMessage>,
+    /// A channel post, when the update carries one instead of a message.
     channel_post: Option<TgMessage>,
 }
 
+/// A message from a chat, per the Telegram wire shape.
 #[derive(Debug, Deserialize)]
 struct TgMessage {
+    /// Per-chat message id; used to build the entry id for saved notes.
     message_id: i64,
+    /// The chat the message belongs to.
     chat: TgChat,
+    /// Message text, present for text messages.
     text: Option<String>,
+    /// Media caption, present when the message has one; used when `text` is absent.
     caption: Option<String>,
+    /// Parsed link and formatting entities in the message; empty when absent.
     #[serde(default)]
     entities: Vec<TgEntity>,
 }
 
+/// The chat a message belongs to.
 #[derive(Debug, Deserialize)]
 struct TgChat {
+    /// Chat id; the target for replies.
     id: i64,
 }
 
+/// One parsed entity (a link or mention) in a message.
 #[derive(Debug, Deserialize)]
 struct TgEntity {
+    /// Entity type from the wire (`url`, `text_link`, ...).
     #[serde(rename = "type")]
     kind: String,
+    /// Target URL, present only for `text_link` entities.
     url: Option<String>,
     /// Byte offset of the entity, per the Telegram wire shape. Deserialised but
     /// not read: Pliny needs only the kind and the URL.
@@ -61,12 +84,15 @@ struct TgEntity {
     length: i64,
 }
 
+/// Reply to a `sendMessage` call.
 #[derive(Deserialize)]
 struct TgSendResponse {
+    /// Whether the message was sent.
     ok: bool,
 }
 
 impl TelegramBot {
+    /// Build a bot writing to `store`, optionally embedding captures.
     pub fn new(
         token: String,
         store: Arc<Store>,
@@ -120,6 +146,7 @@ impl TelegramBot {
         Ok(count)
     }
 
+    /// Store one message: each URL it carries via the extractor, otherwise its text as a note, replying with the outcome.
     async fn process_message(&self, msg: &TgMessage) {
         let text = msg.text.as_deref().or(msg.caption.as_deref()).unwrap_or("");
         let chat_id = msg.chat.id.to_string();

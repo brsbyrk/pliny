@@ -10,18 +10,26 @@ use std::time::Duration;
 /// Detected import format.
 #[derive(Debug)]
 enum Format {
+    /// Netscape-format HTML bookmarks (Chrome, Firefox, Safari export).
     Bookmarks, // Netscape HTML bookmarks
+    /// Pocket HTML export.
     Pocket,    // Pocket HTML export
+    /// Raindrop CSV export.
     Raindrop,  // Raindrop CSV export
+    /// WhatsApp chat export (.txt) with dates on each message.
     WhatsApp,  // WhatsApp chat export (.txt)
+    /// One bare URL per line, as written to the retry file after a failed import.
     UrlList,   // One bare URL per line
 }
 
 /// A parsed URL from an import file.
 #[derive(Debug)]
 pub struct ImportedLink {
+    /// Absolute URL of the link, as the export recorded it.
     pub url: String,
+    /// Display title from the export; empty when the export carried none.
     pub title: String,
+    /// Tags from the export (Raindrop only); empty for every other format.
     pub tags: Vec<String>,
     /// When the message carrying this link was sent, for chat exports.
     ///
@@ -438,6 +446,7 @@ fn host_delay(host: &str) -> Duration {
     }
 }
 
+/// Lowercased host of a URL with any leading "www." stripped; empty when the URL does not parse.
 fn host_of(url: &str) -> String {
     url::Url::parse(url)
         .ok()
@@ -582,11 +591,16 @@ pub async fn ingest_file(
     Ok(stats)
 }
 
+/// Counts from one import run.
 #[derive(Debug, Default)]
 pub struct ImportStats {
+    /// Links found in the import file.
     pub total: usize,
+    /// Links newly stored.
     pub imported: usize,
+    /// Links already present and skipped.
     pub duplicates: usize,
+    /// Links that failed to fetch or store.
     pub errors: usize,
     /// URLs that failed, so the caller can write a retry file. Re-running the
     /// importer with it picks up exactly what was missed.

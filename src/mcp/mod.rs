@@ -12,6 +12,7 @@ use std::sync::Arc;
 use crate::search::Embedder;
 use crate::store::Store;
 
+/// MCP protocol revision this server advertises.
 const PROTOCOL_VERSION: &str = "2024-11-05";
 
 /// Entry point — open the store, load the embedder, run the stdio loop.
@@ -33,11 +34,14 @@ pub fn run(config: &crate::config::Config) -> Result<()> {
 
 /// The MCP server — holds the store and optional embedder.
 pub struct McpServer {
+    /// The knowledge base every tool reads and writes.
     store: Arc<Store>,
+    /// Embedding model for semantic search; None falls back to keyword-only search.
     embedder: Option<Embedder>,
 }
 
 impl McpServer {
+    /// Build a server over the given store and optional embedder.
     pub fn new(store: Arc<Store>, embedder: Option<Embedder>) -> Self {
         Self { store, embedder }
     }
@@ -89,6 +93,7 @@ impl McpServer {
         Ok(())
     }
 
+    /// Dispatch one JSON-RPC request by method name. Err carries the JSON-RPC error message for an unknown method or a failing tool.
     fn handle(&self, method: &str, params: Value) -> Result<Value, String> {
         match method {
             "initialize" => Ok(self.initialize()),
@@ -99,6 +104,7 @@ impl McpServer {
         }
     }
 
+    /// Reply to the `initialize` handshake: protocol version, capabilities and server name.
     fn initialize(&self) -> Value {
         json!({
             "protocolVersion": PROTOCOL_VERSION,
@@ -112,6 +118,7 @@ impl McpServer {
         })
     }
 
+    /// The `tools/list` reply: every tool's name, description and JSON input schema.
     fn tools_list(&self) -> Value {
         json!({
             "tools": [
@@ -205,6 +212,7 @@ impl McpServer {
         })
     }
 
+    /// Run the tool named in `params` and wrap its text as an MCP content block. Err when the name is unknown or the tool fails.
     fn tools_call(&self, params: Value) -> Result<Value, String> {
         let name = params
             .get("name")
@@ -232,6 +240,7 @@ impl McpServer {
 
     // ── Tool implementations ──────────────────────────────────────
 
+    /// Search the base: hybrid semantic+keyword when an embedder is loaded, keyword-only otherwise. Returns a numbered title/snippet/id list, or "No results found."
     fn tool_search(&self, args: &Value) -> Result<String, String> {
         let query = args
             .get("query")
@@ -268,6 +277,7 @@ impl McpServer {
         Ok(out)
     }
 
+    /// Fetch and extract one URL and store it. Reports whether it was newly stored or already present.
     fn tool_ingest(&self, args: &Value) -> Result<String, String> {
         let url = args
             .get("url")
@@ -299,6 +309,7 @@ impl McpServer {
         }
     }
 
+    /// Store plain text as a note, titling it from the first 60 characters when none is given.
     fn tool_note(&self, args: &Value) -> Result<String, String> {
         let text = args
             .get("text")
@@ -325,6 +336,7 @@ impl McpServer {
         Ok(format!("Note saved [id: {}]", id.0))
     }
 
+    /// Return one entry's title, author, confidence and content, plus its sources. A missing id is reported in the text, not as an error.
     fn tool_get_entry(&self, args: &Value) -> Result<String, String> {
         let id = args
             .get("id")
@@ -351,6 +363,7 @@ impl McpServer {
         }
     }
 
+    /// Store a typed connection between two entries. Err on an unknown kind string.
     fn tool_connect(&self, args: &Value) -> Result<String, String> {
         let from = args
             .get("from")
@@ -388,6 +401,7 @@ impl McpServer {
         Ok(format!("Connected {from} --{}--> {to}", kind_str))
     }
 
+    /// Render an entry's stored connections and its derived_from provenance.
     fn tool_list_connections(&self, args: &Value) -> Result<String, String> {
         let id = args
             .get("id")
@@ -428,6 +442,7 @@ impl McpServer {
         Ok(out)
     }
 
+    /// Store an insight citing at least one existing entry. Err when `derived_from` is empty or names an id that does not exist.
     fn tool_synthesize(&self, args: &Value) -> Result<String, String> {
         let title = args
             .get("title")
