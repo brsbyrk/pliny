@@ -13,13 +13,13 @@ enum Format {
     /// Netscape-format HTML bookmarks (Chrome, Firefox, Safari export).
     Bookmarks, // Netscape HTML bookmarks
     /// Pocket HTML export.
-    Pocket,    // Pocket HTML export
+    Pocket, // Pocket HTML export
     /// Raindrop CSV export.
-    Raindrop,  // Raindrop CSV export
+    Raindrop, // Raindrop CSV export
     /// WhatsApp chat export (.txt) with dates on each message.
-    WhatsApp,  // WhatsApp chat export (.txt)
+    WhatsApp, // WhatsApp chat export (.txt)
     /// One bare URL per line, as written to the retry file after a failed import.
-    UrlList,   // One bare URL per line
+    UrlList, // One bare URL per line
 }
 
 /// A parsed URL from an import file.

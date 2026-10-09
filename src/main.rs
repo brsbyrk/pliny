@@ -4,13 +4,20 @@ use clap::{Parser, Subcommand};
 
 mod commands;
 
+/// Command-line arguments for the `pliny` binary.
 #[derive(Parser)]
 #[command(name = "pliny", about = "Personal knowledge engine", version)]
 struct Cli {
+    /// The action to run. clap derives one variant per top-level command.
     #[command(subcommand)]
     command: Command,
 }
 
+/// Every top-level action the CLI accepts.
+///
+/// Each variant's own doc comment becomes its line in `pliny --help`, so these
+/// strings are the user-facing description of a command rather than notes for a
+/// maintainer.
 #[derive(Subcommand)]
 enum Command {
     /// Ingest a URL into your knowledge base
