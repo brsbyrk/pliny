@@ -14,6 +14,7 @@ use url::Url;
 
 use crate::core::{Author, Entry, EntryId, Extractor, SourceType};
 
+/// GitHub source: reads the repo README, falling back to its API description, and enriches with stars and language.
 pub struct GitHubExtractor;
 
 #[async_trait]
@@ -96,6 +97,7 @@ impl Extractor for GitHubExtractor {
     }
 }
 
+/// Browser-like `User-Agent`; the raw and API endpoints are served to this.
 const USER_AGENT: &str = "Mozilla/5.0 (compatible; Pliny/0.1; +https://github.com/brsbyrk/pliny)";
 
 // ── Helpers ────────────────────────────────────────────────────
@@ -132,6 +134,7 @@ fn parse_owner_repo(url: &Url) -> Option<(String, String)> {
     Some((segments[0].to_string(), segments[1].to_string()))
 }
 
+/// Parse `owner/repo` from a URL string; `None` when it does not parse or names no repo.
 fn parse_owner_repo_str(url_str: &str) -> Option<(String, String)> {
     let url = Url::parse(url_str).ok()?;
     parse_owner_repo(&url)
@@ -169,6 +172,7 @@ async fn fetch_repo_description(client: &reqwest::Client, url: &str) -> Option<S
     repo.description
 }
 
+/// Build the entry stored for a repo, keyed on its URL. Always `Some`; the `Option` matches the extractor return type.
 fn build_entry(title: &str, content: &str, url: &Url) -> Option<Entry> {
     let id = EntryId::from_url(url.as_str());
     Some(Entry {
@@ -188,12 +192,17 @@ fn build_entry(title: &str, content: &str, url: &Url) -> Option<Entry> {
 // ── API types ──────────────────────────────────────────────────
 
 #[derive(Debug, Deserialize)]
+/// The subset of the GitHub repo API response that Pliny records.
 struct GitHubRepo {
+    /// Repo description; `None` when the repo has none.
     description: Option<String>,
+    /// Primary language; `None` when the repo has none.
     language: Option<String>,
     #[serde(default)]
+    /// Number of stars.
     stargazers_count: u64,
     #[serde(default)]
+    /// Number of forks.
     forks_count: u64,
 }
 

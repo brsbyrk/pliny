@@ -3,16 +3,22 @@
 /// A parsed incoming message from any platform.
 #[derive(Debug, Clone)]
 pub struct IncomingMessage {
+    /// Platform-specific conversation id the message came from, and the one a reply goes back to.
     pub chat_id: String,
+    /// Message body exactly as sent, before any parsing.
     pub text: String,
+    /// Display name or handle of the sender; `None` when the platform omits it.
     pub sender: Option<String>,
 }
 
 /// All chat platforms implement this trait.
 #[async_trait::async_trait]
 pub trait MessageSource: Send + Sync {
+    /// Stable identifier for the platform, e.g. `telegram`.
     fn name(&self) -> &str;
+    /// Run the platform's receive loop. Resolves only when the source stops; `Err` when it cannot come up.
     async fn start(&self) -> anyhow::Result<()>;
+    /// Send `text` to the conversation `chat_id`; `Err` when the send fails.
     async fn reply(&self, chat_id: &str, text: &str) -> anyhow::Result<()>;
 }
 

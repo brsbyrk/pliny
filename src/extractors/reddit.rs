@@ -36,6 +36,7 @@ use url::Url;
 
 use crate::core::{Author, Entry, EntryId, Extractor, SourceType};
 
+/// Reddit source: reads the post's Atom feed, which carries the post body and its comments.
 pub struct RedditExtractor;
 
 /// Comments kept per post. The feed carries every top-level comment; a handful
@@ -267,6 +268,7 @@ fn html_to_text(raw: &str) -> String {
     collapse(&unescape(&out))
 }
 
+/// Decode the HTML entities Reddit's Atom feed emits in entry text.
 fn unescape(s: &str) -> String {
     s.replace("&lt;", "<")
         .replace("&gt;", ">")
@@ -277,6 +279,7 @@ fn unescape(s: &str) -> String {
         .replace("&amp;", "&")
 }
 
+/// Collapse every run of whitespace to a single space and trim the ends.
 fn collapse(s: &str) -> String {
     s.split_whitespace().collect::<Vec<_>>().join(" ")
 }
