@@ -9,10 +9,16 @@ use std::sync::Mutex;
 
 /// 384-dimensional embeddings from all-MiniLM-L6-v2.
 pub const EMBEDDING_DIM: usize = 384;
+/// Token limit for one embedding. Longer text is truncated to the model's
+/// window rather than erroring.
 const MAX_LENGTH: usize = 256;
 
+/// ONNX `all-MiniLM-L6-v2` embedder — the only thing that turns text into the
+/// 384-dim vectors vector search compares.
 pub struct Embedder {
+    /// The ONNX Runtime session, behind a `Mutex` because a run takes `&mut`.
     session: Mutex<ort::session::Session>,
+    /// The HuggingFace tokenizer matching the model.
     tokenizer: tokenizers::Tokenizer,
 }
 

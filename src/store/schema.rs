@@ -10,6 +10,9 @@ pub fn apply(conn: &Connection) -> Result<()> {
     Ok(())
 }
 
+/// The base schema: entries, the FTS5 index with its insert/delete/update
+/// triggers, the embeddings table, indexes, collections and connections. Every
+/// statement is `IF NOT EXISTS`, so applying it to a live database is a no-op.
 const SCHEMA_SQL: &str = r#"
 CREATE TABLE IF NOT EXISTS entries (
     id           TEXT PRIMARY KEY,
@@ -94,6 +97,8 @@ CREATE INDEX IF NOT EXISTS idx_connections_from ON connections(from_id);
 CREATE INDEX IF NOT EXISTS idx_connections_to ON connections(to_id);
 "#;
 
+/// Bring an existing database up to date: add the provenance columns older
+/// databases lack, and best-effort drop the obsolete `vec0` embeddings table.
 fn run_migrations(conn: &Connection) -> Result<()> {
     // Add provenance columns to existing DBs that predate them.
     let cols: Vec<String> = conn

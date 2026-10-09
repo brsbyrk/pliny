@@ -9,10 +9,14 @@ use std::sync::Mutex;
 
 /// Persistent store wrapping a SQLite connection with FTS5 + embeddings.
 pub struct Store {
+    /// The one SQLite connection, behind a `Mutex` so concurrent callers
+    /// serialise instead of racing.
     conn: Mutex<Connection>,
 }
 
 impl Store {
+    /// Open (creating if needed) the database at `path`, apply the schema and
+    /// migrations, and enable WAL mode and foreign keys.
     pub fn open(path: &Path) -> Result<Self> {
         if let Some(parent) = path.parent() {
             std::fs::create_dir_all(parent)?;
@@ -25,6 +29,7 @@ impl Store {
         })
     }
 
+    /// Open a throwaway in-memory database with the schema applied — for tests.
     pub fn open_in_memory() -> Result<Self> {
         let conn = Connection::open_in_memory()?;
         conn.execute_batch("PRAGMA journal_mode=WAL; PRAGMA foreign_keys=ON;")?;
@@ -34,10 +39,14 @@ impl Store {
         })
     }
 
+    /// Lock and borrow the connection. Panics if a previous holder panicked and
+    /// poisoned the lock.
     pub fn conn(&self) -> std::sync::MutexGuard<'_, Connection> {
         self.conn.lock().expect("store lock poisoned")
     }
 
+    /// Insert `entry` unless its id or its (non-empty) source URL already
+    /// exists. Returns `true` when a row was written, `false` for a duplicate.
     pub fn insert(&self, entry: &crate::core::Entry) -> Result<bool> {
         let conn = self.conn();
         // Deduplicate on the primary key AND on the source URL.
@@ -71,6 +80,7 @@ impl Store {
         Ok(true)
     }
 
+    /// Number of entries in the store.
     pub fn count(&self) -> Result<usize> {
         self.conn()
             .query_row("SELECT COUNT(*) FROM entries", [], |r| r.get(0))
@@ -534,24 +544,36 @@ impl Store {
 /// Knowledge base statistics.
 #[derive(Debug, serde::Serialize)]
 pub struct Stats {
+    /// Total number of entries.
     pub total: usize,
+    /// Database file size in megabytes (0.0 for an in-memory store).
     pub db_size_mb: f64,
+    /// Entry count per source type, keyed by the wire string.
     pub by_source: std::collections::BTreeMap<String, usize>,
+    /// The ten most-used tags with their counts, most frequent first.
     pub top_tags: Vec<(String, usize)>,
+    /// The most recently created entry, or `None` when the store is empty.
     pub last_ingested: Option<LastEntry>,
 }
 
+/// A one-line summary of the most recent entry, for the stats view.
 #[derive(Debug, serde::Serialize)]
 pub struct LastEntry {
+    /// Title of the most recent entry.
     pub title: String,
+    /// Wire string of its source type.
     pub source_type: String,
+    /// Its RFC 3339 creation timestamp.
     pub created_at: String,
 }
 
+/// Pack `f32` values into little-endian bytes for the `embeddings.vec` blob.
 fn f32_to_blob(data: &[f32]) -> Vec<u8> {
     data.iter().flat_map(|f| f.to_le_bytes()).collect()
 }
 
+/// Unpack a little-endian blob back into `f32` values. Bytes past the last
+/// whole 4-byte word are ignored.
 fn blob_to_f32(blob: &[u8]) -> Vec<f32> {
     blob.chunks_exact(4)
         .map(|c| f32::from_le_bytes([c[0], c[1], c[2], c[3]]))

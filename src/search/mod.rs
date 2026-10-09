@@ -12,13 +12,22 @@ use crate::store::Store;
 /// A search result — entry metadata + snippet.
 #[derive(Debug, Serialize, Clone)]
 pub struct SearchResult {
+    /// Entry id of the match.
     pub id: String,
+    /// Entry title.
     pub title: String,
+    /// URL the entry came from; empty for notes.
     pub source_url: String,
+    /// Wire string of the source type, e.g. `"x"` or `"web"`.
     pub source_type: String,
+    /// RFC 3339 creation timestamp.
     pub created_at: String,
+    /// Highlighted excerpt: the FTS5 `snippet()` for keyword hits, the first
+    /// 200 characters of the body otherwise.
     pub snippet: String,
+    /// Entry tags; empty when none.
     pub tags: Vec<String>,
+    /// Whether the entry is starred.
     pub starred: bool,
 }
 
