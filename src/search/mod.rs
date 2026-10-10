@@ -1,7 +1,7 @@
 //! Search engine — FTS5, vector, and hybrid RRF.
 
 mod embed;
-pub use embed::{Embedder, EMBEDDING_DIM};
+pub use embed::{Embedder, DEFAULT_MODEL, EMBEDDING_DIM, MODEL_ENV};
 
 use anyhow::Result;
 use rusqlite::params;
