@@ -40,17 +40,38 @@ loginctl enable-linger brs         # works without sudo
 
 ```bash
 cd ~/workspace/pliny && git pull --ff-only
-cd ui && npm ci && cd ..           # see the trap below
+cd ui && npm ci && cd ..           # unconditional -- see the trap below
 ~/.cargo/bin/cargo build --release
 systemctl --user restart pliny
+# then verify what is SERVED, not what you built:
+curl -s http://127.0.0.1:3131/ | grep -o '/assets/[^"]*'   # asset hash must change
 ```
 
-### Trap: a missing UI fails silently
+### Trap: a stale UI is shipped silently, and "node_modules exists" does not catch it
 
 `build.rs` runs the frontend build and prints only a **warning** if it fails, then
-the Rust build succeeds anyway. The result is a binary serving an empty dashboard
-with a green build. `ui/node_modules` must exist first — `npm ci` before
-`cargo build`.
+the Rust build succeeds anyway. The result is a binary embedding whatever
+`ui/dist` last held, with a green build.
+
+Measured 2026-10-14, and the shape of it matters: the deploy step guarded with
+`[ -d ui/node_modules ]`, which PASSED — the directory was there — while the
+install predated the shadcn work and `tsc` failed with
+`Cannot find module 'radix-ui'` on every new primitive. The release build printed
+`warning: pliny@0.1.0: UI build failed with status: exit status: 2` and finished
+normally, so the server served the OLD dashboard.
+**The question that matters is not whether the directory exists but whether it
+matches the lockfile.**
+
+- Run `npm ci` **unconditionally** on every deploy. It is cheap and it is the
+  only thing that makes the install current.
+- Then make the build fail loudly, or check the artifact: the served bundle must
+  contain a string that only the new build has.
+
+```bash
+# verify the dashboard that is actually being served, not the one you built
+ASSET=$(curl -s http://127.0.0.1:3131/ | grep -o '/assets/[^"]*\.js' | head -1)
+curl -s "http://127.0.0.1:3131$ASSET" | grep -c "<a string the new build introduces>"
+```
 
 ### Trap: `cargo` is not on PATH over SSH
 

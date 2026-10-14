@@ -32,22 +32,33 @@ Proven by a green gate and by tests that have been seen to fail:
 - **The API binds loopback** unless `PLINY_HOST` says otherwise; a non-loopback
   bind logs what it exposes. The server's unit sets it explicitly.
 
+- **The always-on box serves the LAN dashboard**, and it opts in explicitly:
+  `PLINY_HOST=0.0.0.0` in its unit. Deployed 2026-10-14 after 19 commits and
+  verified from the LAN address, with the 8 previously-failing queries confirmed
+  green there.
+- **The canon is applied**, config and documents: `check.sh` exits 0 against
+  `63d1fb2`, and `SPEC.md`, `AGENTS.md`, `PLAN.md` and the report all exist.
+- **The served dashboard is verified fresh**, not assumed: `npm ci`, rebuild, and
+  the bundle must contain a string only the new build introduces. The deploy that
+  shipped a stale UI is why this check exists.
+
 Not proven: see `Unverified` in `out/REPORT-2026-10-14.md`.
 
 ## Next, numbered
 
 1. **Add tests for `/api/sync/*`.** The backup/restore paths are covered, the
    four HTTP endpoints that drive them are not, and one of them (`sync_backup`)
-   was changed this session. — recommendation: **do it**, it is the last
-   untested surface and the change was recent.
-2. **Deploy to `brs@192.168.1.106` and verify the dashboard answers on the LAN
-   address.** The unit is already fixed; the binary there is 19 commits behind. —
-   recommendation: **do it now**, the loopback default makes this the deploy that
-   would otherwise break silently.
-3. **Re-stamp the canon** (`sync.sh ~/Workspace/pliny rust`) so `.brs-version`
-   matches `63d1fb2`, then `check.sh`. The four config files already match; only
-   the stamp is behind. — recommendation: **do it**, it is one command and it
-   stops the drift report lying.
+   changed this session. — recommendation: **do it**, it is the last untested
+   surface and the change was recent.
+2. **Make `build.rs` fail when the UI build fails.** It merely warns, so a stale
+   `ui/dist` ships inside a green binary — which is exactly what happened on the
+   first deploy. Left alone for now because making it fatal changes build
+   behaviour on both machines. — recommendation: **do it**, the deploy cost is
+   one `npm ci` and the silence is how a wrong dashboard reaches the owner.
+3. **Reconcile `docs/architecture.md` with `SPEC.md`.** Engine design facts now
+   have one home in `SPEC.md`; `architecture.md` should keep only the commercial
+   and deployment picture. — recommendation: **do it when either is next edited
+   for another reason**, not as churn on its own.
 4. **A ratatui CLI mirroring the dashboard.** Deferred by the owner ("do it
    later"). — recommendation: **skip until asked**, the 18 verbs already cover
    the surface and a TUI is a second UI to keep honest.
@@ -60,10 +71,6 @@ Not proven: see `Unverified` in `out/REPORT-2026-10-14.md`.
 
 ## Open items
 
-- **`docs/architecture.md` and `SPEC.md` overlap on the engine's design.** SPEC
-  now owns the design record; `architecture.md` should keep only the commercial
-  and deployment picture. — default: leave both, and fix the duplication the next
-  time either is edited for another reason.
 - **The API has no authentication and no CORS.** Binding is explicit, so this is
   a deployment decision, not a defect. — default: loopback stays the default
   forever; anything public goes behind an authenticating proxy.
