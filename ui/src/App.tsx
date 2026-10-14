@@ -74,6 +74,11 @@ function safeSnippet(snippet: string): string {
     .replace(/&lt;\/mark&gt;/g, '</mark>');
 }
 
+/** Strip the scheme from a URL so a source link reads compactly. */
+function prettyUrl(url: string): string {
+  return url.replace(/^https?:\/\//, '').replace(/\/$/, '');
+}
+
 export default function App() {
   const [entries, setEntries] = useState<Entry[]>([]);
   const [stats, setStats] = useState<Stats | null>(null);
@@ -314,8 +319,18 @@ export default function App() {
       if (r.ok) {
         const d = await r.json();
         setDetailContent(d.content && d.content.length > 0 ? d.content : entry.snippet);
-        // Update detail with provenance if present
-        if (d.author) setDetail(prev => prev ? { ...prev, author: d.author, confidence: d.confidence, derived_from: d.derived_from } : prev);
+        // Adopt the fetched entry's own fields. A related-entry stub carries no
+        // source_url/source_type, so without this its source link is dead and its
+        // body renders in the wrong format.
+        setDetail(prev => prev ? {
+          ...prev,
+          title: d.title ?? prev.title,
+          source_url: d.source_url ?? prev.source_url,
+          source_type: d.source_type ?? prev.source_type,
+          author: d.author ?? prev.author,
+          confidence: d.confidence ?? prev.confidence,
+          derived_from: d.derived_from ?? prev.derived_from,
+        } : prev);
       } else {
         setDetailContent(entry.snippet);
       }
@@ -601,6 +616,18 @@ export default function App() {
             <>
               <DialogHeader className="px-6 pt-6 pb-3 pr-14">
                 <DialogTitle className="pr-6 text-xl leading-snug">{detail.title}</DialogTitle>
+                {detail.source_url && (
+                  <a
+                    href={detail.source_url}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    title={detail.source_url}
+                    className="mt-1 flex items-center gap-1 text-xs text-primary hover:underline"
+                  >
+                    <span className="truncate">{prettyUrl(detail.source_url)}</span>
+                    <ExternalLink className="h-3 w-3 shrink-0" />
+                  </a>
+                )}
               </DialogHeader>
               <div className="flex gap-2 px-6 pb-4 border-b">
                 <Button variant="ghost" size="sm" className="text-xs h-7 px-2"
@@ -638,14 +665,6 @@ export default function App() {
                     </span>
                   )}
                   <span>{timeAgo(detail.created_at)}</span>
-                  <a
-                    href={detail.source_url}
-                    target="_blank"
-                    rel="noopener noreferrer"
-                    className="text-primary hover:underline ml-auto inline-flex items-center gap-1"
-                  >
-                    Open <ExternalLink className="h-3 w-3" />
-                  </a>
                 </div>
                 <div className="text-sm leading-relaxed text-foreground/80 break-words">
                   {editing ? (
@@ -684,6 +703,18 @@ export default function App() {
                       </div>
                     )}
                 </div>
+                {detail.source_url && !editing && (
+                  <div className="pt-4 border-t">
+                    <a
+                      href={detail.source_url}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="inline-flex items-center gap-1 text-xs text-primary hover:underline"
+                    >
+                      Open original source <ExternalLink className="h-3 w-3" />
+                    </a>
+                  </div>
+                )}
               </div>
               </div>
               <aside className="overflow-y-auto border-t md:border-t-0 md:border-l px-6 py-5 bg-muted/20">
