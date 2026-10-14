@@ -32,11 +32,9 @@ fn sqlite_sidecar(db_path: &Path, suffix: &str) -> PathBuf {
 /// writes. The temporary copy is removed afterwards.
 fn snapshot(db_path: &std::path::Path) -> Result<Vec<u8>> {
     let tmp = sqlite_sidecar(db_path, ".snapshot");
-    let _ = std::fs::remove_file(&tmp); // VACUUM INTO refuses an existing target
 
     let conn = rusqlite::Connection::open(db_path).context("failed to open database")?;
-    conn.execute("VACUUM INTO ?1", [tmp.to_string_lossy().as_ref()])
-        .context("failed to snapshot database")?;
+    crate::store::vacuum_into(&conn, &tmp).context("failed to snapshot database")?;
     drop(conn);
 
     let bytes = std::fs::read(&tmp).context("failed to read snapshot")?;

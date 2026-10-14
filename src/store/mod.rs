@@ -14,6 +14,28 @@ pub struct Store {
     conn: Mutex<Connection>,
 }
 
+/// Ask SQLite for a complete, transactionally-consistent copy of an open
+/// database at `dest`.
+///
+/// The database runs in WAL mode, so reading the `.db` file alone misses every
+/// commit still in the write-ahead log. `VACUUM INTO` runs inside a read
+/// transaction and includes them, and is safe while other connections write.
+///
+/// ONE implementation, used by both backup paths — the dashboard's
+/// (`Store::backup_snapshot`) and the CLI's (`backup::backup`) — so the two
+/// cannot drift apart. They had: the dashboard was correct while the CLI read
+/// the file directly and silently lost recent entries.
+///
+/// `VACUUM INTO` refuses an existing target, so the destination is removed first.
+pub(crate) fn vacuum_into(conn: &rusqlite::Connection, dest: &Path) -> Result<()> {
+    let _ = std::fs::remove_file(dest);
+    conn.execute(
+        "VACUUM INTO ?1",
+        rusqlite::params![dest.to_string_lossy().as_ref()],
+    )?;
+    Ok(())
+}
+
 impl Store {
     /// Open (creating if needed) the database at `path`, apply the schema and
     /// migrations, and enable WAL mode and foreign keys.
@@ -105,13 +127,7 @@ impl Store {
     /// Write a consistent snapshot of the database to `dest` (safe while the
     /// DB is open for writes — unlike reading the raw file in WAL mode).
     pub fn backup_snapshot(&self, dest: &std::path::Path) -> Result<()> {
-        let conn = self.conn();
-        // VACUUM INTO produces a fully-checkpointed, transactionally-consistent copy.
-        conn.execute(
-            "VACUUM INTO ?1",
-            rusqlite::params![dest.to_string_lossy().as_ref()],
-        )?;
-        Ok(())
+        vacuum_into(&self.conn(), dest)
     }
 
     /// Set the starred flag explicitly. Reports whether anything changed.
