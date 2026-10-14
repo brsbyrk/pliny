@@ -7,6 +7,10 @@ import { Separator } from '@/components/ui/separator';
 import { Toaster } from '@/components/ui/sonner';
 import { Badge } from '@/components/ui/badge';
 import { ToggleGroup, ToggleGroupItem } from '@/components/ui/toggle-group';
+import {
+  AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent,
+  AlertDialogDescription, AlertDialogFooter, AlertDialogHeader, AlertDialogTitle,
+} from '@/components/ui/alert-dialog';
 import { ScrollArea } from '@/components/ui/scroll-area';
 import {
   DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuLabel, DropdownMenuTrigger,
@@ -178,6 +182,8 @@ export default function App() {
     const saved = Number(localStorage.getItem('pliny.railWidth'));
     return saved >= 168 && saved <= 360 ? saved : 204;
   });
+  // Entry pending a destructive confirmation (the themed replacement for confirm()).
+  const [confirmDelete, setConfirmDelete] = useState<{ id: string; title: string } | null>(null);
   // The row being dragged, and the rail item it is hovering over.
   const [dragEntry, setDragEntry] = useState<Entry | null>(null);
   const [dragOver, setDragOver] = useState<string | null>(null);
@@ -204,6 +210,17 @@ export default function App() {
   }, []);
 
   const showToast = (msg: string) => toast(msg);
+
+  /** Delete an entry and refresh whatever shows it. */
+  const deleteEntry = async (id: string) => {
+    setConfirmDelete(null);
+    try {
+      await fetch(`${API}/api/entry/${id}`, { method: 'DELETE' });
+      setDetail(null); setDetailContent(null); setRelated(null); setConnections([]);
+      fetchEntries(query, page); fetchStats();
+      showToast('Deleted');
+    } catch { showToast('Error'); }
+  };
 
   const fetchEntries = useCallback(async (q = '', pg = 1) => {
     setLoading(true);
@@ -1010,15 +1027,7 @@ export default function App() {
                   </Button>
                   <Button
                     variant="ghost" size="sm"
-                    onClick={async () => {
-                      if (!confirm(`Delete "${detail.title}"?`)) return;
-                      try {
-                        await fetch(`${API}/api/entry/${detail.id}`, { method: 'DELETE' });
-                        setDetail(null); setDetailContent(null); setRelated(null); setConnections([]);
-                        fetchEntries(query, page); fetchStats();
-                        showToast('Deleted');
-                      } catch { showToast('Error'); }
-                    }}
+                    onClick={() => setConfirmDelete({ id: detail.id, title: detail.title })}
                     className="h-7 gap-1.5 px-2 text-xs text-muted-foreground hover:text-red-400">
                     <Trash2 className="h-3.5 w-3.5" /> Delete
                   </Button>
@@ -1281,6 +1290,27 @@ export default function App() {
           </div>
         </DialogContent>
       </Dialog>
+
+      {/* Destructive confirmation: the native confirm() was the last browser primitive. */}
+      <AlertDialog open={!!confirmDelete} onOpenChange={(o) => { if (!o) setConfirmDelete(null); }}>
+        <AlertDialogContent>
+          <AlertDialogHeader>
+            <AlertDialogTitle className="text-[15px] font-medium">Delete this entry?</AlertDialogTitle>
+            <AlertDialogDescription className="text-[13px] text-muted-foreground">
+              “{confirmDelete?.title}” will be removed from your knowledge base. This cannot be undone.
+            </AlertDialogDescription>
+          </AlertDialogHeader>
+          <AlertDialogFooter>
+            <AlertDialogCancel>Cancel</AlertDialogCancel>
+            <AlertDialogAction
+              variant="destructive"
+              onClick={() => { if (confirmDelete) deleteEntry(confirmDelete.id); }}
+            >
+              Delete
+            </AlertDialogAction>
+          </AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>
 
       </div>
       </main>
