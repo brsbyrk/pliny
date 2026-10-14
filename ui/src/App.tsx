@@ -649,10 +649,11 @@ export default function App() {
                     target="_blank"
                     rel="noopener noreferrer"
                     title={detail.source_url}
-                    className="mt-1 flex items-center gap-1 text-xs text-primary hover:underline"
+                    className="mt-1 flex items-center gap-1.5 text-xs hover:underline"
                   >
-                    <span className="truncate">{prettyUrl(detail.source_url)}</span>
-                    <ExternalLink className="h-3 w-3 shrink-0" />
+                    <span className="text-muted-foreground">Source</span>
+                    <span className="text-primary truncate">{prettyUrl(detail.source_url)}</span>
+                    <ExternalLink className="h-3 w-3 shrink-0 text-primary" />
                   </a>
                 )}
               </DialogHeader>
