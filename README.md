@@ -166,27 +166,9 @@ Send a URL to your bot → it is extracted and stored. Plain text becomes a note
 
 ## Architecture
 
-```
-src/
-├── core/            Entry, SourceType, Author, Extractor trait
-├── extractors/      Web, X, YouTube, GitHub, Reddit — ordered registry
-├── store/           SQLite (WAL), FTS5, embeddings table, collections, schema
-├── search/          FTS5, ONNX embedder, hybrid RRF fusion
-├── mcp/             MCP stdio server for AI agents
-├── feed/            RSS/Atom monitor
-├── import/          bookmarks, Pocket, Raindrop parsers
-├── message_source/  Telegram bot (trait-based, extensible)
-├── backup/          zero-knowledge sync client
-├── server/          Axum HTTP + embedded SPA
-└── commands.rs      CLI command implementations
-```
-
-**Extractor pattern** — every extractor implements `Extractor`:
-- `can_handle(url)` — does this extractor apply?
-- `extract(client, url)` — always works (og:meta, raw README, oembed)
-- `enrich(client, entry)` — best-effort (fxtwitter, GitHub API, captions)
-
-Primary extraction has no external API dependency. Enrichment is optional and silent on failure.
+The layout, the units and the extractor contract are in `AGENTS.md`; the design
+record — invariants, decisions and the reasons for them — is `SPEC.md`, which
+wins wherever another document disagrees with it.
 
 ## Data
 

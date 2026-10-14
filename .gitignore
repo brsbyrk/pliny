@@ -25,7 +25,13 @@ node_modules/
 # Hermes agent artifacts
 .hermes/
 
-# Working artifacts (reports, screenshots, scratch output). Kept on disk, not in
-# the repo: they are binaries, they grow, and screenshots of the knowledge base
-# would publish what its owner reads.
-/out/
+# Working artifacts (screenshots, scratch, worktrees). Kept on disk, not in the
+# repo: they are binaries, they grow, and screenshots of the knowledge base would
+# publish what its owner reads.
+#
+# Session REPORTS are the owner's review surface and the weekly code-health
+# digest looks for them, so they are tracked. The negation only works because the
+# directory itself is not ignored -- `/out/` would exclude everything inside and
+# no rule could bring a file back (brs canon, conventions/documents.md).
+/out/*
+!/out/REPORT-*.md

@@ -299,12 +299,22 @@ impl McpServer {
         }
 
         let mut out = String::new();
+
+        // Hybrid search always returns its nearest neighbours: the vector leg
+        // has no relevance floor, so a query matching nothing still yields a
+        // full page. Say so rather than letting an agent read those as matches.
+        let keyword_hits = results.iter().filter(|r| r.keyword_match).count();
+        if keyword_hits == 0 {
+            out.push_str("No entry contains those words — these are the closest by meaning.\n");
+        }
+
         for (i, r) in results.iter().enumerate() {
             out.push_str(&format!(
-                "{}. {} [{}]\n   {}\n   id: {}\n",
+                "{}. {} [{}]{} \n   {}\n   id: {}\n",
                 i + 1,
                 r.title,
                 r.source_type,
+                if r.keyword_match { "" } else { " · nearest" },
                 r.snippet,
                 r.id
             ));

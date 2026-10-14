@@ -29,6 +29,23 @@ pub struct SearchResult {
     pub tags: Vec<String>,
     /// Whether the entry is starred — the single "favourite" flag.
     pub starred: bool,
+    /// Whether the query's own terms appear in this entry.
+    ///
+    /// Hybrid search fuses a keyword list with a vector list, and the vector
+    /// side has no relevance floor — so a query that matches nothing still
+    /// returns its nearest neighbours, and every one of them looks like a hit.
+    /// Measured on a six-entry library: `zzzqqqxyz` returned all six entries.
+    ///
+    /// A similarity floor is NOT the fix. Measured, the best vector score for
+    /// gibberish (+0.1408) was HIGHER than for a legitimate query (+0.0889,
+    /// "rust async"), so an absolute threshold would keep the noise and drop
+    /// the real match. This flag lets a surface say which hits the words
+    /// actually matched, instead of implying relevance it cannot establish.
+    ///
+    /// The list views (`list_recent`, `list_starred`, a collection) carry no
+    /// query, so they always report `false`; the flag is meaningful only for
+    /// results that came out of a search.
+    pub keyword_match: bool,
 }
 
 /// Turn raw user text into a safe FTS5 MATCH expression.
@@ -95,6 +112,7 @@ impl Store {
                 source_type: row.get(3)?,
                 created_at: row.get(4)?,
                 starred: row.get::<_, i32>(5)? != 0,
+                keyword_match: true,
                 snippet: row.get(7)?,
                 tags,
             })
@@ -128,6 +146,7 @@ impl Store {
                 source_type: row.get(3)?,
                 created_at: row.get(4)?,
                 starred: row.get::<_, i32>(5)? != 0,
+                keyword_match: false,
                 snippet: row.get(7)?,
                 tags,
             })
@@ -168,6 +187,7 @@ impl Store {
                 source_type: row.get(3)?,
                 created_at: row.get(4)?,
                 starred: row.get::<_, i32>(5)? != 0,
+                keyword_match: false,
                 snippet: row.get(7)?,
                 tags,
             })
@@ -238,6 +258,7 @@ impl Store {
                 source_type: row.get(3)?,
                 created_at: row.get(4)?,
                 starred: row.get::<_, i32>(5)? != 0,
+                keyword_match: false,
                 snippet: row.get(7)?,
                 tags,
             })

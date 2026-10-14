@@ -1,0 +1,99 @@
+# AGENTS.md — Pliny
+
+> House rules: see the `brs` canon, `AGENT.md`. This file states ONLY what is true HERE.
+> Design record: `SPEC.md` (highest authority). Work plan: `PLAN.md`.
+
+## What this is
+
+A personal knowledge engine: one local SQLite database, a CLI, an HTTP API with an
+embedded dashboard, an MCP server, and a Telegram bot. Rust backend, React SPA
+embedded in the binary via `rust-embed`.
+
+## Verification gate
+
+Run all of it before any push. Read exit codes — never a grep over the output.
+
+```sh
+cargo fmt --check                       # must be clean
+cargo clippy --all-targets              # zero warnings; the crate denies lints
+cargo test                              # all tests, all targets
+cd ui && npm run build                  # tsc -b, then vite; UI must compile
+```
+
+`cargo test` with no filter is the gate. A single `cargo test <name>` proves
+nothing about the rest.
+
+**`cargo build` can skip a same-second edit** (`Finished in 0.37s`, no
+`Compiling` line). `touch` the file first, or confirm a `Compiling` line.
+
+## Layout
+
+```
+src/
+  core/              Entry, EntryId, SourceType, Author, Extractor trait
+  extractors/        web, x, youtube, github, reddit — ordered registry
+  store/             SQLite (WAL), FTS5, embeddings, collections, schema + migrations
+  search/            FTS5 query building, the ONNX embedder, RRF fusion
+  mcp/               MCP stdio server (11 tools)
+  feed/              RSS/Atom monitor
+  import/            browser, Pocket, Raindrop export parsers
+  message_source/    Telegram bot, trait-based
+  backup/            zero-knowledge sync client + crypto
+  server/            Axum HTTP, API routes, embedded SPA fallback
+  commands.rs        CLI implementations (BINARY ONLY — see below)
+  config.rs          every env var and default; `db_path` names the DB file
+  setup.rs           ONNX model download
+ui/
+  src/App.tsx        the whole dashboard
+  src/components/ui/ shadcn primitives — generated, do not hand-edit
+  src/components/    ContentBody (markdown/HTML rendering)
+tests/               api, cli, mcp, backup, import, feed, extractors
+examples/            lang_probe, sim_probe — measurement instruments, keep them
+docs/                deep notes: architecture, positioning, self-hosting, memory
+out/                 session reports and scratch; `out/REPORT-<date>.md` has five sections
+```
+
+**`src/commands.rs` is binary-only.** It is `mod commands;` in `main.rs`, not in
+`lib.rs`, so `crate::commands::*` fails from library code. A helper both the CLI
+and the library need goes in the library (`src/setup.rs` is the precedent).
+
+## Do not touch
+
+- `ui/src/components/ui/*` — shadcn output. Regenerate with the CLI; hand edits
+  are lost on the next `shadcn add`.
+- `ui/dist/`, `target/`, `out/wt-*` — build output, gitignored.
+- `/data/pliny` on the server — live data. Use the CLI, not `sqlite3` by hand.
+- The `pliny-env` systemd unit — it holds the deploy's env; edit it on the box.
+
+## Rules that bite here
+
+- **One derivation per mechanism.** The DB filename, the backup snapshot, and the
+  collection list each have exactly one implementation. Adding a second is how
+  the CLI silently lost WAL-resident rows, and how the dashboard showed a
+  collection the CLI could not see.
+- **All four surfaces, or say you skipped one.** A feature reachable in the API
+  and not in the CLI/MCP is half a feature.
+- **SQLite sidecars APPEND to the name**: `pliny.db-wal`, not
+  `with_extension("wal")` (which yields `pliny.wal`, a file SQLite never
+  touches).
+- **A guard is not evidence until it has been seen red.** Revert the fix, watch
+  the test fail, restore. Two guards here passed with their fix removed.
+- **`rm -rf` with an unresolved variable or glob is blocked.** Resolve paths
+  literally.
+- **Push only after the gate is green, and verify the push landed** — this
+  branch has lost its upstream tracking once, and `git push` then produced a
+  hint instead of a push.
+
+## House-rule exceptions
+
+- **The canon's `Cargo.lints.toml` snippet IS adopted** (lints `deny`, 246 sites
+  documented). It is a paste-in block, so `sync.sh` never copies or checks it —
+  do not re-paste it expecting a clean gate.
+- **`ui/dist/` must exist before `cargo clippy`/`cargo build`.** `RustEmbed`
+  fails on a missing directory and emits no lint output at all, so a fresh
+  worktree needs `cd ui && npm ci && npm run build` first.
+- **Canon-synced config must be re-checked** after any canon change:
+  `~/Workspace/brs/scripts/check.sh ~/Workspace/pliny`.
+- **Tests carry the lint allow-list themselves.** The crate-level test exemption
+  does not reach `tests/`, which are separate crates; each root needs
+  `#![allow(clippy::unwrap_used, clippy::panic, reason = "...")]`.

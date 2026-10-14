@@ -6,8 +6,32 @@
 //! Integration tests for server API endpoints.
 
 use httpmock::prelude::*;
+use pliny::core::{Entry, EntryId, SourceType};
 use pliny::store::Store;
 use tower::ServiceExt;
+
+/// An app whose store already holds the given notes, so a query has something
+/// to match.
+fn app_with(notes: &[(&str, &str)]) -> axum::Router {
+    let store = std::sync::Arc::new(Store::open_in_memory().unwrap());
+    for (id, body) in notes {
+        store
+            .insert(&Entry::captured(
+                EntryId((*id).into()),
+                String::new(),
+                (*id).into(),
+                (*body).into(),
+                SourceType::Note,
+                Vec::new(),
+            ))
+            .unwrap();
+    }
+    pliny::server::router(std::sync::Arc::new(pliny::server::AppState {
+        store,
+        embedder: None,
+        data_dir: std::env::temp_dir(),
+    }))
+}
 
 const ARTICLE_HTML: &str = r#"<!DOCTYPE html>
 <html><head><title>Test Article</title></head>
@@ -64,6 +88,59 @@ async fn entries_empty() {
     let (s, j) = req_json(&make_app(), "GET", "/api/entries", None).await;
     assert_eq!(s, 200);
     assert!(j["entries"].as_array().unwrap().is_empty());
+}
+
+/// The search payload must agree with itself, and must say how much of a hit
+/// list the query's own words actually matched.
+///
+/// The vector leg has no relevance floor, so a query matching nothing still
+/// returns its nearest neighbours — measured live, `zzzqqqxyz` came back with
+/// every entry in a six-entry library. The count is what lets a surface admit
+/// that instead of presenting neighbours as matches.
+#[tokio::test]
+async fn search_reports_how_many_hits_matched_the_words() {
+    let app = app_with(&[("a", "pineapple and mango"), ("b", "unrelated text")]);
+
+    let (s, j) = req_json(&app, "GET", "/api/entries?q=pineapple", None).await;
+    assert_eq!(s, 200);
+    let entries = j["entries"].as_array().expect("entries is an array");
+    assert!(!entries.is_empty(), "a real word must match: {j:#?}");
+
+    // The summary and the per-entry flags are two views of one fact.
+    let flagged = entries
+        .iter()
+        .filter(|e| e["keyword_match"] == serde_json::json!(true))
+        .count();
+    assert!(
+        flagged > 0,
+        "the entry containing the word must be flagged: {j:#?}"
+    );
+    assert_eq!(
+        j["keyword_matches"].as_u64().unwrap() as usize,
+        flagged,
+        "the count must equal the number of flagged hits: {j:#?}"
+    );
+    // There is no embedder here, so the keyword leg is the only leg: every
+    // returned hit is a match and the unrelated entry is simply absent.
+    assert_eq!(
+        flagged,
+        entries.len(),
+        "with no vector leg, every hit is a keyword match: {j:#?}"
+    );
+    assert!(
+        !entries.iter().any(|e| e["title"] == serde_json::json!("b")),
+        "the unrelated entry must not be returned at all: {j:#?}"
+    );
+
+    // A query nothing contains: with no embedder there is no vector leg, so
+    // this is an honest empty result rather than a page of neighbours.
+    let (s, j) = req_json(&app, "GET", "/api/entries?q=zzzqqqxyz", None).await;
+    assert_eq!(s, 200);
+    assert_eq!(j["keyword_matches"], serde_json::json!(0));
+    assert!(
+        j["entries"].as_array().unwrap().is_empty(),
+        "without an embedder, a query matching nothing returns nothing"
+    );
 }
 
 #[tokio::test]

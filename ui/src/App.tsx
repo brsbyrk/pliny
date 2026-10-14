@@ -138,6 +138,16 @@ export default function App() {
   const [entries, setEntries] = useState<Entry[]>([]);
   // Size of the CURRENT view (whole library, a collection, or Starred).
   const [total, setTotal] = useState<number | null>(null);
+  /**
+   * How many of the current hits the query's own words matched.
+   *
+   * Hybrid search always returns its nearest neighbours, because the vector leg
+   * has no relevance floor — `zzzqqqxyz` returns every entry in a small
+   * library. Presenting those as equal hits implies a relevance the search
+   * cannot establish, so this count lets the list say when nothing matched.
+   * `null` means the view is not a search.
+   */
+  const [keywordMatches, setKeywordMatches] = useState<number | null>(null);
   const [stats, setStats] = useState<Stats | null>(null);
   const [query, setQuery] = useState('');
   const [loading, setLoading] = useState(true);
@@ -237,6 +247,7 @@ export default function App() {
       const d = await r.json();
       setEntries(d.entries || []);
       setTotal(typeof d.total === 'number' ? d.total : null);
+      setKeywordMatches(typeof d.keyword_matches === 'number' ? d.keyword_matches : null);
     } catch { /* */ }
     finally { setLoading(false); }
     // `month` and `collectionFilter` are read above: listing them here is what
@@ -756,6 +767,11 @@ export default function App() {
               {total} {total === 1 ? 'entry' : 'entries'}
             </span>
             )}
+          {keywordMatches === 0 && entries.length > 0 && (
+            <span className="text-[11px] text-muted-foreground truncate">
+              no keyword match — closest by meaning
+            </span>
+          )}
           </div>
         </div>
         <div className="flex gap-2">

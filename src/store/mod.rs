@@ -443,6 +443,7 @@ impl Store {
                 source_type: row.get(3)?,
                 created_at: row.get(4)?,
                 starred: row.get::<_, i32>(5)? != 0,
+                keyword_match: false,
                 snippet: row.get(7)?,
                 tags: serde_json::from_str(&tags_str).unwrap_or_default(),
             })
@@ -592,6 +593,7 @@ impl Store {
                 source_type: row.get(3)?,
                 created_at: row.get(4)?,
                 starred: row.get::<_, i32>(5)? != 0,
+                keyword_match: false,
                 snippet: row.get(7)?,
                 tags: serde_json::from_str(&tags_str).unwrap_or_default(),
             })
@@ -616,6 +618,7 @@ impl Store {
                 source_type: row.get(3)?,
                 created_at: row.get(4)?,
                 starred: row.get::<_, i32>(5)? != 0,
+                keyword_match: false,
                 snippet: row.get(7)?,
                 tags: serde_json::from_str(&tags_str).unwrap_or_default(),
             })
@@ -647,6 +650,7 @@ impl Store {
                 source_type: row.get(3)?,
                 created_at: row.get(4)?,
                 starred: row.get::<_, i32>(5)? != 0,
+                keyword_match: false,
                 snippet: row.get(7)?,
                 tags: serde_json::from_str(&tags_str).unwrap_or_default(),
             })
@@ -941,5 +945,45 @@ mod tests {
             ids.contains(&"kw"),
             "keyword hit must survive fusion, got {ids:?}"
         );
+
+        // Fusion must also say WHICH hits the words matched. The vector leg has
+        // no relevance floor, so a query matching nothing still returns its
+        // nearest neighbour and every hit looks alike — measured on the live
+        // server, `zzzqqqxyz` came back with all six entries of a six-entry
+        // library. A surface can only be honest about that if the flag exists.
+        let flagged = |id: &str| {
+            results
+                .iter()
+                .find(|r| r.id == id)
+                .unwrap_or_else(|| panic!("{id} missing from the fusion"))
+                .keyword_match
+        };
+        assert!(
+            flagged("kw"),
+            "the keyword hit must be marked as matched by the words"
+        );
+        assert!(
+            !flagged("sem"),
+            "a neighbour reached only through the vectors is NOT a keyword match"
+        );
+    }
+
+    /// The list views carry no query, so they must not claim a keyword match.
+    #[test]
+    fn list_views_do_not_claim_a_keyword_match() {
+        let store = Store::open_in_memory().unwrap();
+        store.insert(&entry("a")).unwrap();
+        store.set_starred("a", true).unwrap();
+
+        for (name, rows) in [
+            ("list_recent", store.list_recent(10).unwrap()),
+            ("list_starred", store.list_starred().unwrap()),
+            ("list_all", store.list_all(10).unwrap()),
+        ] {
+            assert!(
+                rows.iter().all(|r| !r.keyword_match),
+                "{name} has no query and must not report a keyword match"
+            );
+        }
     }
 }

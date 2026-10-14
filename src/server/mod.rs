@@ -244,9 +244,16 @@ async fn search(
     }
     .map_err(internal_error)?;
 
+    // How many hits the query's own terms matched. The remainder are nearest
+    // neighbours from the vector leg, which has no relevance floor — so a
+    // client can tell "these matched" from "these are merely close", and say so
+    // rather than implying relevance it cannot establish.
+    let keyword_matches = results.iter().filter(|r| r.keyword_match).count();
+
     Ok(Json(serde_json::json!({
         "entries": results,
         "total": results.len(),
+        "keyword_matches": keyword_matches,
         "page": page,
     })))
 }
