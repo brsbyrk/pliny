@@ -2,11 +2,14 @@ import { useState, useEffect, useCallback, useRef } from 'react';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from '@/components/ui/dialog';
+import { Checkbox } from '@/components/ui/checkbox';
+import { Separator } from '@/components/ui/separator';
+import { Tooltip, TooltipTrigger, TooltipContent, TooltipProvider } from '@/components/ui/tooltip';
 import { Skeleton } from '@/components/ui/skeleton';
 import { ContentBody } from '@/components/ContentBody';
 import {
   Search, Plus, Sun, Moon, X, ExternalLink, Cloud,
-  Star, FolderPlus, Folder, FolderOpen, Inbox, Check, BookOpen, Pencil, Trash2, Link2, ChevronLeft, ChevronRight,
+  Star, FolderPlus, Folder, FolderOpen, Inbox, BookOpen, Pencil, Trash2, Link2, ChevronLeft, ChevronRight,
 } from 'lucide-react';
 
 interface Entry {
@@ -30,6 +33,19 @@ interface Connection {
   author: string;
   note: string;
   confidence: number;
+}
+
+/**
+ * An icon-only control. shadcn's Tooltip replaces the native `title`, and its
+ * label doubles as the accessible name, so the control needs no other copy.
+ */
+function Tip({ label, children }: { label: string; children: React.ReactNode }) {
+  return (
+    <Tooltip>
+      <TooltipTrigger asChild>{children}</TooltipTrigger>
+      <TooltipContent side="bottom">{label}</TooltipContent>
+    </Tooltip>
+  );
 }
 
 interface Stats { total_entries: number; }
@@ -146,6 +162,11 @@ export default function App() {
   const [newCol, setNewCol] = useState('');
   // Collection ids the currently-open entry belongs to.
   const [colMembers, setColMembers] = useState<string[]>([]);
+  // Rail width, dragged on its right edge and remembered between visits.
+  const [railWidth, setRailWidth] = useState<number>(() => {
+    const saved = Number(localStorage.getItem('pliny.railWidth'));
+    return saved >= 168 && saved <= 360 ? saved : 204;
+  });
   // The row being dragged, and the rail item it is hovering over.
   const [dragEntry, setDragEntry] = useState<Entry | null>(null);
   const [dragOver, setDragOver] = useState<string | null>(null);
@@ -207,6 +228,7 @@ export default function App() {
 
   useEffect(() => { fetchEntries(); fetchStats(); }, [fetchEntries, fetchStats, month]);
   useEffect(() => { fetchCollections(); }, [fetchCollections]);
+  useEffect(() => { localStorage.setItem('pliny.railWidth', String(railWidth)); }, [railWidth]);
 
   const fmtMonth = (ym: string) => new Date(+ym.split('-')[0], +ym.split('-')[1] - 1)
     .toLocaleString('default', { month: 'long', year: 'numeric' });
@@ -281,6 +303,25 @@ export default function App() {
         setPage(1);
       }
     } catch { /* */ }
+  };
+
+  /** Drag the rail's right edge, clamped so no label disappears. */
+  const startRailResize = (e: React.MouseEvent) => {
+    e.preventDefault();
+    const startX = e.clientX;
+    const startWidth = railWidth;
+    const move = (ev: MouseEvent) =>
+      setRailWidth(Math.min(360, Math.max(168, startWidth + ev.clientX - startX)));
+    const stop = () => {
+      document.removeEventListener('mousemove', move);
+      document.removeEventListener('mouseup', stop);
+      document.body.style.cursor = '';
+      document.body.style.userSelect = '';
+    };
+    document.addEventListener('mousemove', move);
+    document.addEventListener('mouseup', stop);
+    document.body.style.cursor = 'col-resize';
+    document.body.style.userSelect = 'none';
   };
 
   /** File a dragged entry into a collection — or star it — from the rail. */
@@ -568,8 +609,10 @@ export default function App() {
     return () => window.removeEventListener('keydown', h);
   }, [filtered, selected, detail]);
 
+  // Weight carries selection, not a bright fill: white at 7% read as a light
+  // pill against the near-black canvas. 3% is a whisper, the way Linear's rail reads.
   const railItem = (active: boolean) =>
-    `flex items-center gap-2 h-7 px-2 rounded-md text-[13px] transition-colors ${active ? 'bg-foreground/[0.07] text-foreground' : 'text-muted-foreground hover:text-foreground hover:bg-accent'}`;
+    `flex items-center gap-2 h-7 px-2 rounded-md text-[13px] transition-colors ${active ? 'bg-foreground/[0.03] text-foreground font-medium' : 'text-muted-foreground hover:text-foreground hover:bg-foreground/[0.025]'}`;
   const activeCollectionName = collectionFilter === null
     ? 'All entries'
     : collectionFilter === 'starred'
@@ -577,9 +620,13 @@ export default function App() {
       : (collections.find(c => c.id === collectionFilter)?.name ?? 'Collection');
 
   return (
+    <TooltipProvider delayDuration={300}>
     <div className="flex min-h-screen">
       {/* Collections rail */}
-      <aside className="hidden md:flex w-[204px] shrink-0 flex-col border-r px-3 py-4 gap-3 sticky top-0 h-screen">
+      <aside
+        style={{ width: railWidth }}
+        className="hidden md:flex shrink-0 flex-col border-r bg-sidebar px-3 py-4 gap-3 sticky top-0 h-screen"
+      >
         <div className="flex items-baseline gap-2 px-2 pb-1">
           <span className="font-mono text-[13px] font-medium tracking-tight text-foreground">pliny</span>
           {stats != null && (
@@ -619,13 +666,14 @@ export default function App() {
                 <span className="truncate flex-1 text-left">{c.name}</span>
                 <span className="text-[10px] text-muted-foreground/50 tabular-nums">{c.count}</span>
               </button>
-              <button
-                onClick={() => deleteCollection(c.id)}
-                title="Delete collection"
-                className="absolute right-1 p-0.5 rounded text-muted-foreground/40 hover:text-red-400 opacity-0 group-hover:opacity-100 transition-opacity"
-              >
-                <X className="h-3 w-3" />
-              </button>
+              <Tip label="Delete collection">
+                <button
+                  onClick={() => deleteCollection(c.id)}
+                  className="absolute right-1 p-0.5 rounded text-muted-foreground/40 hover:text-red-400 opacity-0 group-hover:opacity-100 transition-opacity"
+                >
+                  <X className="h-3 w-3" />
+                </button>
+              </Tip>
             </div>
           ))}
           {collections.length === 0 && (
@@ -642,11 +690,21 @@ export default function App() {
             placeholder="New collection"
             className="h-7 text-[12px]"
           />
-          <Button type="submit" size="icon" className="h-7 w-7 shrink-0" disabled={!newCol.trim()} title="Create collection">
-            <Plus className="h-3.5 w-3.5" />
-          </Button>
+          <Tip label="Create collection">
+            <Button type="submit" size="icon" className="h-7 w-7 shrink-0" disabled={!newCol.trim()}>
+              <Plus className="h-3.5 w-3.5" />
+            </Button>
+          </Tip>
         </form>
       </aside>
+
+      {/* Drag to resize; double-click restores the default. */}
+      <div
+        onMouseDown={startRailResize}
+        onDoubleClick={() => setRailWidth(204)}
+        title="Drag to resize — double-click to reset"
+        className="hidden md:block sticky top-0 h-screen w-1 shrink-0 cursor-col-resize transition-colors hover:bg-primary/40"
+      />
 
       <main className="flex-1 min-w-0">
       <div className="max-w-[760px] mx-auto px-6 py-5 pb-24">
@@ -669,20 +727,23 @@ export default function App() {
           <Button variant="ghost" size="sm" className="h-7 px-2.5 text-xs" onClick={() => { setNoteOpen(!noteOpen); setCaptureOpen(false); }}>
             Note
           </Button>
-          <div className="w-px h-4 bg-border mx-1" />
-          <Button variant="ghost" size="icon" className="h-7 w-7" onClick={openSync} title="Backup & sync">
-            <Cloud className="h-4 w-4" />
-          </Button>
-          <Button
-            variant="ghost" size="icon" className="h-7 w-7"
-            onClick={() => {
-              localStorage.removeItem('pliny-theme');
-              setTheme(t => t === 'dark' ? 'light' : 'dark');
-            }}
-            title={`Switch to ${theme === 'dark' ? 'light' : 'dark'} mode`}
-          >
-            {theme === 'dark' ? <Sun className="h-4 w-4" /> : <Moon className="h-4 w-4" />}
-          </Button>
+          <Separator orientation="vertical" className="h-4 mx-1" />
+          <Tip label="Backup & sync">
+            <Button variant="ghost" size="icon" className="h-7 w-7" onClick={openSync}>
+              <Cloud className="h-4 w-4" />
+            </Button>
+          </Tip>
+          <Tip label={`Switch to ${theme === 'dark' ? 'light' : 'dark'} mode`}>
+            <Button
+              variant="ghost" size="icon" className="h-7 w-7"
+              onClick={() => {
+                localStorage.removeItem('pliny-theme');
+                setTheme(t => t === 'dark' ? 'light' : 'dark');
+              }}
+            >
+              {theme === 'dark' ? <Sun className="h-4 w-4" /> : <Moon className="h-4 w-4" />}
+            </Button>
+          </Tip>
         </div>
       </header>
 
@@ -836,18 +897,20 @@ export default function App() {
                 </div>
                 <div className="flex flex-col items-end gap-1 shrink-0">
                   <div className="flex items-center gap-0.5">
-                    <button
-                      onClick={(e) => { e.stopPropagation(); doToggleStar(entry.id); }}
-                      className={`p-1 rounded transition-colors ${entry.starred ? 'text-yellow-400' : 'text-muted-foreground/40 hover:text-foreground hover:bg-accent'}`}
-                      title={entry.starred ? 'Remove from favorites' : 'Add to favorites'}>
-                      <Star className="h-3.5 w-3.5" fill={entry.starred ? 'currentColor' : 'none'} />
-                    </button>
-                    <button
-                      onClick={(e) => { e.stopPropagation(); openCollections(entry.id); }}
-                      className="p-1 rounded text-muted-foreground/40 hover:text-foreground hover:bg-accent transition-colors"
-                      title="Add to collection">
-                      <FolderPlus className="h-3.5 w-3.5" />
-                    </button>
+                    <Tip label={entry.starred ? 'Remove from favorites' : 'Add to favorites'}>
+                      <button
+                        onClick={(e) => { e.stopPropagation(); doToggleStar(entry.id); }}
+                        className={`p-1 rounded transition-colors ${entry.starred ? 'text-yellow-400' : 'text-muted-foreground/40 hover:text-foreground hover:bg-accent'}`}>
+                        <Star className="h-3.5 w-3.5" fill={entry.starred ? 'currentColor' : 'none'} />
+                      </button>
+                    </Tip>
+                    <Tip label="Add to collection">
+                      <button
+                        onClick={(e) => { e.stopPropagation(); openCollections(entry.id); }}
+                        className="p-1 rounded text-muted-foreground/40 hover:text-foreground hover:bg-accent transition-colors">
+                        <FolderPlus className="h-3.5 w-3.5" />
+                      </button>
+                    </Tip>
                   </div>
                   <span className="text-[10px] text-muted-foreground/60 whitespace-nowrap tabular-nums pr-1">
                     {timeAgo(entry.created_at)}
@@ -925,11 +988,13 @@ export default function App() {
                   <>
                     <dt className="text-muted-foreground">Source</dt>
                     <dd className="min-w-0">
-                      <a href={detail.source_url} target="_blank" rel="noopener noreferrer" title={detail.source_url}
-                        className="inline-flex items-center gap-1 max-w-full text-primary hover:underline">
-                        <span className="truncate">{prettyUrl(detail.source_url)}</span>
-                        <ExternalLink className="h-3 w-3 shrink-0" />
-                      </a>
+                      <Tip label={detail.source_url}>
+                        <a href={detail.source_url} target="_blank" rel="noopener noreferrer"
+                          className="inline-flex items-center gap-1 max-w-full text-primary hover:underline">
+                          <span className="truncate">{prettyUrl(detail.source_url)}</span>
+                          <ExternalLink className="h-3 w-3 shrink-0" />
+                        </a>
+                      </Tip>
                     </dd>
                   </>
                 )}
@@ -1036,16 +1101,17 @@ export default function App() {
                               >
                                 {r.title}
                               </a>
-                              <button
-                                onClick={(e) => {
-                                  e.preventDefault(); e.stopPropagation();
-                                  setConnectFor(connectFor === r.id ? null : r.id);
-                                }}
-                                className="p-1 rounded text-muted-foreground/40 hover:text-primary hover:bg-accent transition-colors shrink-0"
-                                title="Connect this entry to that one"
-                              >
-                                <Link2 className="h-3.5 w-3.5" />
-                              </button>
+                              <Tip label="Connect this entry to that one">
+                                <button
+                                  onClick={(e) => {
+                                    e.preventDefault(); e.stopPropagation();
+                                    setConnectFor(connectFor === r.id ? null : r.id);
+                                  }}
+                                  className="p-1 rounded text-muted-foreground/40 hover:text-primary hover:bg-accent transition-colors shrink-0"
+                                >
+                                  <Link2 className="h-3.5 w-3.5" />
+                                </button>
+                              </Tip>
                               {connectFor === r.id && (
                                 <>
                                   {/* click anywhere else to dismiss */}
@@ -1100,18 +1166,20 @@ export default function App() {
             {collections.map(c => {
               const isMember = colMembers.includes(c.id);
               return (
-                <button
+                <div
                   key={c.id}
-                  type="button"
-                  onClick={() => { if (colFor) toggleMembership(c.id, colFor, isMember); }}
-                  className="flex items-center gap-2.5 h-8 px-2 rounded-md text-[13px] text-left text-muted-foreground hover:text-foreground hover:bg-accent transition-colors"
+                  className="flex items-center gap-2.5 h-8 px-2 rounded-md text-[13px] text-muted-foreground hover:text-foreground hover:bg-accent transition-colors"
                 >
-                  <span className={`w-4 h-4 shrink-0 rounded border flex items-center justify-center ${isMember ? 'bg-primary border-primary text-primary-foreground' : ''}`}>
-                    {isMember && <Check className="h-3 w-3" />}
-                  </span>
-                  <span className="truncate flex-1">{c.name}</span>
+                  <Checkbox
+                    id={`col-${c.id}`}
+                    checked={isMember}
+                    onCheckedChange={() => { if (colFor) toggleMembership(c.id, colFor, isMember); }}
+                  />
+                  <label htmlFor={`col-${c.id}`} className="truncate flex-1 cursor-pointer select-none">
+                    {c.name}
+                  </label>
                   <span className="text-[10px] text-muted-foreground/50 tabular-nums">{c.count}</span>
-                </button>
+                </div>
               );
             })}
             {collections.length === 0 && (
@@ -1183,5 +1251,6 @@ export default function App() {
       </div>
       </main>
     </div>
+    </TooltipProvider>
   );
 }

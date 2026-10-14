@@ -16,6 +16,10 @@
   --color-border: var(--border);
   --color-input: var(--input);
   --color-ring: var(--ring);
+  --color-sidebar: var(--sidebar);
+  --color-popover: var(--popover);
+  --color-popover-foreground: var(--popover-foreground);
+  --color-destructive: var(--destructive);
   --radius-sm: 0.25rem;
   --radius-md: 0.375rem;
   --radius-lg: 0.5rem;
@@ -42,6 +46,14 @@
   --border: rgba(255, 255, 255, 0.08);
   --input: rgba(255, 255, 255, 0.03);
   --ring: rgba(113, 112, 255, 0.45);
+  /* The rail reads as its own surface: a step DOWN from the canvas, which is
+     how a side panel is separated without a second colour. */
+  --sidebar: #050506;
+  /* The connect menu referenced bg-popover before this existed, so it had no
+     background at all. A floating surface sits ABOVE the card step. */
+  --popover: #141516;
+  --popover-foreground: #f7f8f8;
+  --destructive: #f2555a;
 }
 
 [data-theme="light"] {
@@ -58,6 +70,10 @@
   --border: rgba(0, 0, 0, 0.09);
   --input: rgba(0, 0, 0, 0.02);
   --ring: rgba(94, 106, 210, 0.35);
+  --sidebar: #f7f7f8;
+  --popover: #ffffff;
+  --popover-foreground: #17181a;
+  --destructive: #d93036;
 }
 
 * {
