@@ -1,4 +1,7 @@
 @import "tailwindcss";
+/* Everything the registry's animate-in / fade-in-0 / zoom-in-95 /
+   slide-in-from-* classes need; without it those classes are no-ops. */
+@import "tw-animate-css";
 
 @custom-variant dark (&:where(.dark, [data-theme="dark"] *));
 
@@ -57,7 +60,7 @@
   --secondary-foreground: #f7f8f8;
   --border: rgba(255, 255, 255, 0.08);
   --input: rgba(255, 255, 255, 0.03);
-  --ring: rgba(113, 112, 255, 0.45);
+  --ring: #7170ff;
   /* The rail reads as its own surface: a step DOWN from the canvas, which is
      how a side panel is separated without a second colour. */
   --sidebar: #050506;
@@ -92,7 +95,7 @@
   --secondary-foreground: #17181a;
   --border: rgba(0, 0, 0, 0.09);
   --input: rgba(0, 0, 0, 0.02);
-  --ring: rgba(94, 106, 210, 0.35);
+  --ring: #5e6ad2;
   --sidebar: #f7f7f8;
   --popover: #ffffff;
   --popover-foreground: #17181a;
@@ -122,6 +125,17 @@ body {
   -webkit-font-smoothing: antialiased;
   text-rendering: optimizeLegibility;
   transition: background-color 0.2s ease, color 0.2s ease;
+}
+
+/* Keyboard focus must be unmistakable. The registry's ring is a translucent
+   box-shadow — --ring was 45% and the primitives halve it again with
+   ring-ring/50, which measured 1.28:1 against the canvas (WCAG 2.4.11 wants
+   3:1). No alpha of --ring can clear 3:1 while that halving stands, so focus
+   gets a real outline instead. Unlayered, so it beats the utilities'
+   focus-visible:outline-none. */
+:focus-visible {
+  outline: 2px solid var(--ring);
+  outline-offset: 2px;
 }
 
 ::selection { background: rgba(113, 112, 255, 0.3); }

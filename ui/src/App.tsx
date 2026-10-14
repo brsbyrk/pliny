@@ -1,3 +1,4 @@
+import * as React from 'react';
 import { useState, useEffect, useCallback, useRef } from 'react';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
@@ -53,13 +54,17 @@ interface Connection {
 }
 
 /**
- * An icon-only control. shadcn's Tooltip replaces the native `title`, and its
- * label doubles as the accessible name, so the control needs no other copy.
+ * An icon-only control. shadcn's Tooltip replaces the native `title` — but a
+ * tooltip is NOT an accessible name (Radix sets none), so the label is also
+ * cloned onto the child as `aria-label`. Without this every icon-only control
+ * in the app is anonymous to a screen reader.
  */
-function Tip({ label, children }: { label: string; children: React.ReactNode }) {
+function Tip({ label, children }: { label: string; children: React.ReactElement<{ 'aria-label'?: string }> }) {
   return (
     <Tooltip>
-      <TooltipTrigger asChild>{children}</TooltipTrigger>
+      <TooltipTrigger asChild>
+        {React.cloneElement(children, { 'aria-label': label })}
+      </TooltipTrigger>
       <TooltipContent side="bottom">{label}</TooltipContent>
     </Tooltip>
   );
@@ -182,8 +187,11 @@ export default function App() {
     const saved = Number(localStorage.getItem('pliny.railWidth'));
     return saved >= 168 && saved <= 360 ? saved : 204;
   });
-  // Entry pending a destructive confirmation (the themed replacement for confirm()).
-  const [confirmDelete, setConfirmDelete] = useState<{ id: string; title: string } | null>(null);
+  // Pending destructive action. Entries and collections share one confirmation:
+  // deleting a collection used to fire instantly from an always-visible action.
+  const [pendingDelete, setPendingDelete] = useState<
+    { kind: 'entry' | 'collection'; id: string; label: string; note?: string } | null
+  >(null);
   // The row being dragged, and the rail item it is hovering over.
   const [dragEntry, setDragEntry] = useState<Entry | null>(null);
   const [dragOver, setDragOver] = useState<string | null>(null);
@@ -213,7 +221,7 @@ export default function App() {
 
   /** Delete an entry and refresh whatever shows it. */
   const deleteEntry = async (id: string) => {
-    setConfirmDelete(null);
+    setPendingDelete(null);
     try {
       await fetch(`${API}/api/entry/${id}`, { method: 'DELETE' });
       setDetail(null); setDetailContent(null); setRelated(null); setConnections([]);
@@ -401,6 +409,7 @@ export default function App() {
 
   /** Delete a user collection (the built-in Starred is not in this table). */
   const deleteCollection = async (id: string) => {
+    setPendingDelete(null);
     try {
       const r = await fetch(`${API}/api/collection/${id}`, { method: 'DELETE' });
       if (r.ok) {
@@ -705,11 +714,12 @@ export default function App() {
                       <Folder className="h-3.5 w-3.5" />
                       <span>{c.name}</span>
                     </SidebarMenuButton>
-                    <SidebarMenuBadge className="text-[10px] tabular-nums">{c.count}</SidebarMenuBadge>
+                    <SidebarMenuBadge className="text-[10px] tabular-nums text-muted-foreground">{c.count}</SidebarMenuBadge>
                     <SidebarMenuAction
-                      onClick={() => deleteCollection(c.id)}
+                      onClick={() => setPendingDelete({ kind: 'collection', id: c.id, label: c.name, note: `Its ${c.count} ${c.count === 1 ? 'entry' : 'entries'} stay in your library.` })}
                       title="Delete collection"
-                      className="text-muted-foreground/40 hover:text-red-400"
+                      aria-label={`Delete collection ${c.name}`}
+                      className="text-muted-foreground/70 hover:text-red-400"
                     >
                       <X className="h-3 w-3" />
                     </SidebarMenuAction>
@@ -717,7 +727,7 @@ export default function App() {
                 ))}
               </SidebarMenu>
               {collections.length === 0 && (
-                <p className="px-2 py-1 text-[11px] text-muted-foreground/50 leading-relaxed">
+                <p className="px-2 py-1 text-[11px] text-muted-foreground leading-relaxed">
                   No collections yet. Starred is built in — add your own below.
                 </p>
               )}
@@ -842,7 +852,7 @@ export default function App() {
             className="pl-8 h-8 text-[13px]"
             autoFocus
           />
-          <kbd className="absolute right-2.5 top-1/2 -translate-y-1/2 text-[10px] text-muted-foreground/50 pointer-events-none hidden sm:inline font-mono">
+          <kbd className="absolute right-2.5 top-1/2 -translate-y-1/2 text-[10px] text-muted-foreground pointer-events-none hidden sm:inline font-mono">
             /
           </kbd>
         </form>
@@ -894,11 +904,13 @@ export default function App() {
       ) : filtered.length === 0 ? (
         <div className="text-center py-16 text-muted-foreground">
           <div className="flex justify-center mb-3 opacity-30">
-            {query ? <Search className="h-8 w-8" /> : sourceFilter !== 'all' ? <FolderOpen className="h-8 w-8" /> : <BookOpen className="h-8 w-8" />}
+            {query ? <Search className="h-8 w-8" /> : collectionFilter || sourceFilter !== 'all' ? <FolderOpen className="h-8 w-8" /> : <BookOpen className="h-8 w-8" />}
           </div>
           <p className="text-sm font-medium mb-1">
             {query
               ? 'Nothing found'
+              : collectionFilter
+              ? `${activeCollectionName} is empty`
               : sourceFilter !== 'all'
               ? `No ${SRC_LABELS[sourceFilter] || sourceFilter} entries yet`
               : 'Your knowledge base is empty'}
@@ -906,6 +918,8 @@ export default function App() {
           <p className="text-xs max-w-xs mx-auto">
             {query
               ? 'Try broadening your search or clear the filter.'
+              : collectionFilter
+              ? 'Drag a result from All entries onto it in the rail to file it here.'
               : sourceFilter !== 'all'
               ? `Capture a ${SRC_LABELS[sourceFilter]} URL to see it here.`
               : 'Click Capture above, paste a URL, or use the browser extension.'}
@@ -956,7 +970,7 @@ export default function App() {
                       <Button
                         variant="ghost" size="icon"
                         onClick={(e) => { e.stopPropagation(); doToggleStar(entry.id); }}
-                        className={`h-6 w-6 ${entry.starred ? 'text-yellow-400 hover:text-yellow-400' : 'text-muted-foreground/40 hover:text-foreground'}`}>
+                        className={`h-6 w-6 ${entry.starred ? 'text-yellow-400 hover:text-yellow-400' : 'text-muted-foreground/70 hover:text-foreground'}`}>
                         <Star className="h-3.5 w-3.5" fill={entry.starred ? 'currentColor' : 'none'} />
                       </Button>
                     </Tip>
@@ -964,12 +978,12 @@ export default function App() {
                       <Button
                         variant="ghost" size="icon"
                         onClick={(e) => { e.stopPropagation(); openCollections(entry.id); }}
-                        className="h-6 w-6 text-muted-foreground/40 hover:text-foreground">
+                        className="h-6 w-6 text-muted-foreground/70 hover:text-foreground">
                         <FolderPlus className="h-3.5 w-3.5" />
                       </Button>
                     </Tip>
                   </div>
-                  <span className="text-[10px] text-muted-foreground/60 whitespace-nowrap tabular-nums pr-1">
+                  <span className="text-[10px] text-muted-foreground whitespace-nowrap tabular-nums pr-1">
                     {timeAgo(entry.created_at)}
                   </span>
                 </div>
@@ -1027,7 +1041,7 @@ export default function App() {
                   </Button>
                   <Button
                     variant="ghost" size="sm"
-                    onClick={() => setConfirmDelete({ id: detail.id, title: detail.title })}
+                    onClick={() => setPendingDelete({ kind: 'entry', id: detail.id, label: detail.title })}
                     className="h-7 gap-1.5 px-2 text-xs text-muted-foreground hover:text-red-400">
                     <Trash2 className="h-3.5 w-3.5" /> Delete
                   </Button>
@@ -1097,7 +1111,7 @@ export default function App() {
                       <ContentBody content={detailContent} sourceType={detail.source_type} />
                     </div>
                   ) : (
-                    <div className="flex items-center gap-2 text-xs text-muted-foreground/60">
+                    <div className="flex items-center gap-2 text-xs text-muted-foreground">
                       <span className="h-3 w-3 border-2 border-current border-t-transparent rounded-full animate-spin" />
                       Loading content
                     </div>
@@ -1136,7 +1150,7 @@ export default function App() {
                                 <a href="#" onClick={(e) => { e.preventDefault(); openDetail({ id: other, title: other, source_url: '', source_type: 'note', created_at: '', snippet: '', starred: false }); }} className="hover:text-foreground truncate">
                                   {other}
                                 </a>
-                                {c.note && <span className="text-muted-foreground/50 truncate">— {c.note}</span>}
+                                {c.note && <span className="text-muted-foreground truncate">— {c.note}</span>}
                               </div>
                             );
                           })}
@@ -1161,13 +1175,13 @@ export default function App() {
                                   <Button
                                     variant="ghost" size="icon"
                                     title="Connect this entry to that one"
-                                    className="h-6 w-6 shrink-0 text-muted-foreground/40 hover:text-primary"
+                                    className="h-6 w-6 shrink-0 text-muted-foreground/70 hover:text-primary"
                                   >
                                     <Link2 className="h-3.5 w-3.5" />
                                   </Button>
                                 </DropdownMenuTrigger>
                                 <DropdownMenuContent align="end" className="w-36">
-                                  <DropdownMenuLabel className="text-[10px] uppercase tracking-wide text-muted-foreground/60">
+                                  <DropdownMenuLabel className="text-[10px] uppercase tracking-wide text-muted-foreground">
                                     Connect as
                                   </DropdownMenuLabel>
                                   {CONNECTION_KINDS.map(k => (
@@ -1227,12 +1241,12 @@ export default function App() {
                   <label htmlFor={`col-${c.id}`} className="truncate flex-1 cursor-pointer select-none">
                     {c.name}
                   </label>
-                  <span className="text-[10px] text-muted-foreground/50 tabular-nums">{c.count}</span>
+                  <span className="text-[10px] text-muted-foreground tabular-nums">{c.count}</span>
                 </div>
               );
             })}
             {collections.length === 0 && (
-              <p className="px-2 py-1 text-xs text-muted-foreground/60">No collections yet — create one below.</p>
+              <p className="px-2 py-1 text-xs text-muted-foreground">No collections yet — create one below.</p>
             )}
           </div>
           <form
@@ -1292,19 +1306,27 @@ export default function App() {
       </Dialog>
 
       {/* Destructive confirmation: the native confirm() was the last browser primitive. */}
-      <AlertDialog open={!!confirmDelete} onOpenChange={(o) => { if (!o) setConfirmDelete(null); }}>
+      <AlertDialog open={!!pendingDelete} onOpenChange={(o) => { if (!o) setPendingDelete(null); }}>
         <AlertDialogContent>
           <AlertDialogHeader>
-            <AlertDialogTitle className="text-[15px] font-medium">Delete this entry?</AlertDialogTitle>
+            <AlertDialogTitle className="text-[15px] font-medium">
+              {pendingDelete?.kind === 'collection' ? 'Delete this collection?' : 'Delete this entry?'}
+            </AlertDialogTitle>
             <AlertDialogDescription className="text-[13px] text-muted-foreground">
-              “{confirmDelete?.title}” will be removed from your knowledge base. This cannot be undone.
+              {pendingDelete?.kind === 'collection'
+                ? `“${pendingDelete.label}” will be deleted. ${pendingDelete.note ?? ''}`
+                : `“${pendingDelete?.label}” will be removed from your knowledge base. This cannot be undone.`}
             </AlertDialogDescription>
           </AlertDialogHeader>
           <AlertDialogFooter>
             <AlertDialogCancel>Cancel</AlertDialogCancel>
             <AlertDialogAction
               variant="destructive"
-              onClick={() => { if (confirmDelete) deleteEntry(confirmDelete.id); }}
+              onClick={() => {
+                if (!pendingDelete) return;
+                if (pendingDelete.kind === 'collection') deleteCollection(pendingDelete.id);
+                else deleteEntry(pendingDelete.id);
+              }}
             >
               Delete
             </AlertDialogAction>
