@@ -4,6 +4,19 @@ import { Input } from '@/components/ui/input';
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from '@/components/ui/dialog';
 import { Checkbox } from '@/components/ui/checkbox';
 import { Separator } from '@/components/ui/separator';
+import { Toaster } from '@/components/ui/sonner';
+import { Badge } from '@/components/ui/badge';
+import { ToggleGroup, ToggleGroupItem } from '@/components/ui/toggle-group';
+import { ScrollArea } from '@/components/ui/scroll-area';
+import {
+  DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuLabel, DropdownMenuTrigger,
+} from '@/components/ui/dropdown-menu';
+import { toast } from 'sonner';
+import {
+  Sidebar, SidebarProvider, SidebarTrigger, SidebarContent, SidebarFooter,
+  SidebarGroup, SidebarGroupContent, SidebarGroupLabel, SidebarHeader,
+  SidebarMenu, SidebarMenuAction, SidebarMenuBadge, SidebarMenuButton, SidebarMenuItem,
+} from '@/components/ui/sidebar';
 import { Tooltip, TooltipTrigger, TooltipContent, TooltipProvider } from '@/components/ui/tooltip';
 import { Skeleton } from '@/components/ui/skeleton';
 import { ContentBody } from '@/components/ContentBody';
@@ -131,7 +144,6 @@ export default function App() {
   const [detailContent, setDetailContent] = useState<string | null>(null);
   const [related, setRelated] = useState<Entry[] | null>(null);
   const [connections, setConnections] = useState<Connection[]>([]);
-  const [connectFor, setConnectFor] = useState<string | null>(null);
   const [colOpen, setColOpen] = useState(false);
   const [colFor, setColFor] = useState<string | null>(null);
   const [colName, setColName] = useState('');
@@ -154,7 +166,6 @@ export default function App() {
   const [syncServerUrl, setSyncServerUrl] = useState('');
   const [syncPassword, setSyncPassword] = useState('');
   const [syncing, setSyncing] = useState(false);
-  const [toast, setToast] = useState<string | null>(null);
   // Index of the roving selection in the result list (↑/↓ + Enter).
   const [selected, setSelected] = useState(0);
   // null = all entries, 'starred' = the built-in collection, else a collection id.
@@ -192,7 +203,7 @@ export default function App() {
     return () => mq.removeEventListener('change', handler);
   }, []);
 
-  const showToast = (msg: string) => { setToast(msg); setTimeout(() => setToast(null), 3000); };
+  const showToast = (msg: string) => toast(msg);
 
   const fetchEntries = useCallback(async (q = '', pg = 1) => {
     setLoading(true);
@@ -609,10 +620,6 @@ export default function App() {
     return () => window.removeEventListener('keydown', h);
   }, [filtered, selected, detail]);
 
-  // Weight carries selection, not a bright fill: white at 7% read as a light
-  // pill against the near-black canvas. 3% is a whisper, the way Linear's rail reads.
-  const railItem = (active: boolean) =>
-    `flex items-center gap-2 h-7 px-2 rounded-md text-[13px] transition-colors ${active ? 'bg-foreground/[0.03] text-foreground font-medium' : 'text-muted-foreground hover:text-foreground hover:bg-foreground/[0.025]'}`;
   const activeCollectionName = collectionFilter === null
     ? 'All entries'
     : collectionFilter === 'starred'
@@ -621,82 +628,102 @@ export default function App() {
 
   return (
     <TooltipProvider delayDuration={300}>
-    <div className="flex min-h-screen">
-      {/* Collections rail */}
-      <aside
-        style={{ width: railWidth }}
-        className="hidden md:flex shrink-0 flex-col border-r bg-sidebar px-3 py-4 gap-3 sticky top-0 h-screen"
+      <SidebarProvider
+        style={{ '--sidebar-width': `${railWidth}px` } as React.CSSProperties}
+        className="flex min-h-screen"
       >
-        <div className="flex items-baseline gap-2 px-2 pb-1">
-          <span className="font-mono text-[13px] font-medium tracking-tight text-foreground">pliny</span>
-          {stats != null && (
-            <span className="text-[11px] text-muted-foreground tabular-nums">{stats.total_entries}</span>
-          )}
-        </div>
+      {/* Collections rail. shadcn Sidebar: it renders its own Sheet on mobile,
+          which is what makes collections reachable on a narrow window. */}
+      <Sidebar collapsible="offcanvas" className="border-r border-sidebar-border">
+        <SidebarHeader className="px-3 pt-4 pb-1">
+          <div className="flex items-baseline gap-2 px-1">
+            <span className="font-mono text-[13px] font-medium tracking-tight text-foreground">pliny</span>
+            {stats != null && (
+              <span className="text-[11px] text-muted-foreground tabular-nums">{stats.total_entries}</span>
+            )}
+          </div>
+        </SidebarHeader>
 
-        <nav className="flex flex-col gap-0.5">
-          <button onClick={() => { setCollectionFilter(null); setPage(1); }} className={railItem(collectionFilter === null)}>
-            <Inbox className="h-3.5 w-3.5 shrink-0 opacity-70" />
-            <span className="truncate flex-1 text-left">All entries</span>
-          </button>
-          <button
-            onClick={() => { setCollectionFilter('starred'); setPage(1); }}
-            {...dropProps('starred')}
-            className={railItem(collectionFilter === 'starred') + (dragOver === 'starred' ? ' ring-1 ring-inset ring-primary/70' : '')}
-          >
-            <Star className="h-3.5 w-3.5 shrink-0" fill={collectionFilter === 'starred' ? 'currentColor' : 'none'} />
-            <span className="truncate flex-1 text-left">Starred</span>
-          </button>
-        </nav>
+        <SidebarContent>
+          <SidebarGroup className="py-0">
+            <SidebarGroupContent>
+              <SidebarMenu>
+                <SidebarMenuItem>
+                  <SidebarMenuButton
+                    isActive={collectionFilter === null}
+                    onClick={() => { setCollectionFilter(null); setPage(1); }}
+                    className="text-[13px]"
+                  >
+                    <Inbox className="h-3.5 w-3.5" />
+                    <span>All entries</span>
+                  </SidebarMenuButton>
+                </SidebarMenuItem>
+                <SidebarMenuItem>
+                  <SidebarMenuButton
+                    isActive={collectionFilter === 'starred'}
+                    onClick={() => { setCollectionFilter('starred'); setPage(1); }}
+                    {...dropProps('starred')}
+                    className={`text-[13px] ${dragOver === 'starred' ? 'ring-1 ring-inset ring-primary/70' : ''}`}
+                  >
+                    <Star className="h-3.5 w-3.5" />
+                    <span>Starred</span>
+                  </SidebarMenuButton>
+                </SidebarMenuItem>
+              </SidebarMenu>
+            </SidebarGroupContent>
+          </SidebarGroup>
 
-        <div className="flex items-center justify-between px-2 pt-2">
-          <span className="text-[10px] uppercase tracking-wider text-muted-foreground/60">Collections</span>
-          {collections.length > 0 && <span className="text-[10px] text-muted-foreground/40 tabular-nums">{collections.length}</span>}
-        </div>
+          <SidebarGroup>
+            <SidebarGroupLabel>Collections</SidebarGroupLabel>
+            <SidebarGroupContent>
+              <SidebarMenu>
+                {collections.map(c => (
+                  <SidebarMenuItem key={c.id}>
+                    <SidebarMenuButton
+                      isActive={collectionFilter === c.id}
+                      onClick={() => { setCollectionFilter(c.id); setPage(1); }}
+                      {...dropProps(c.id)}
+                      className={`text-[13px] ${dragOver === c.id ? 'ring-1 ring-inset ring-primary/70' : ''}`}
+                    >
+                      <Folder className="h-3.5 w-3.5" />
+                      <span>{c.name}</span>
+                    </SidebarMenuButton>
+                    <SidebarMenuBadge className="text-[10px] tabular-nums">{c.count}</SidebarMenuBadge>
+                    <SidebarMenuAction
+                      onClick={() => deleteCollection(c.id)}
+                      title="Delete collection"
+                      className="text-muted-foreground/40 hover:text-red-400"
+                    >
+                      <X className="h-3 w-3" />
+                    </SidebarMenuAction>
+                  </SidebarMenuItem>
+                ))}
+              </SidebarMenu>
+              {collections.length === 0 && (
+                <p className="px-2 py-1 text-[11px] text-muted-foreground/50 leading-relaxed">
+                  No collections yet. Starred is built in — add your own below.
+                </p>
+              )}
+            </SidebarGroupContent>
+          </SidebarGroup>
+        </SidebarContent>
 
-        <nav className="flex flex-col gap-0.5 flex-1 overflow-y-auto -mx-1 px-1">
-          {collections.map(c => (
-            <div key={c.id} className="group relative flex items-center">
-              <button
-                onClick={() => { setCollectionFilter(c.id); setPage(1); }}
-                {...dropProps(c.id)}
-                className={railItem(collectionFilter === c.id) + ' pr-6' + (dragOver === c.id ? ' ring-1 ring-inset ring-primary/70' : '')}
-              >
-                <Folder className="h-3.5 w-3.5 shrink-0 opacity-70" />
-                <span className="truncate flex-1 text-left">{c.name}</span>
-                <span className="text-[10px] text-muted-foreground/50 tabular-nums">{c.count}</span>
-              </button>
-              <Tip label="Delete collection">
-                <button
-                  onClick={() => deleteCollection(c.id)}
-                  className="absolute right-1 p-0.5 rounded text-muted-foreground/40 hover:text-red-400 opacity-0 group-hover:opacity-100 transition-opacity"
-                >
-                  <X className="h-3 w-3" />
-                </button>
-              </Tip>
-            </div>
-          ))}
-          {collections.length === 0 && (
-            <p className="px-2 py-1 text-[11px] text-muted-foreground/50 leading-relaxed">
-              No collections yet. Starred is built in — add your own below.
-            </p>
-          )}
-        </nav>
-
-        <form onSubmit={createCollection} className="flex items-center gap-1">
-          <Input
-            value={newCol}
-            onChange={e => setNewCol(e.target.value)}
-            placeholder="New collection"
-            className="h-7 text-[12px]"
-          />
-          <Tip label="Create collection">
-            <Button type="submit" size="icon" className="h-7 w-7 shrink-0" disabled={!newCol.trim()}>
-              <Plus className="h-3.5 w-3.5" />
-            </Button>
-          </Tip>
-        </form>
-      </aside>
+        <SidebarFooter className="px-3 pb-4">
+          <form onSubmit={createCollection} className="flex items-center gap-1">
+            <Input
+              value={newCol}
+              onChange={e => setNewCol(e.target.value)}
+              placeholder="New collection"
+              className="h-7 text-[12px]"
+            />
+            <Tip label="Create collection">
+              <Button type="submit" size="icon" className="h-7 w-7 shrink-0" disabled={!newCol.trim()}>
+                <Plus className="h-3.5 w-3.5" />
+              </Button>
+            </Tip>
+          </form>
+        </SidebarFooter>
+      </Sidebar>
 
       {/* Drag to resize; double-click restores the default. */}
       <div
@@ -710,14 +737,17 @@ export default function App() {
       <div className="max-w-[760px] mx-auto px-6 py-5 pb-24">
       {/* Header */}
       <header className="flex items-center justify-between h-11 mb-6">
-        <div className="flex items-baseline gap-2.5 min-w-0">
+        <div className="flex items-center gap-2 min-w-0">
+          <SidebarTrigger className="-ml-1.5 md:hidden" />
+          <div className="flex items-baseline gap-2.5 min-w-0">
           <h1 className="font-mono text-[13px] font-medium tracking-tight text-foreground md:hidden">pliny</h1>
           <span className="text-[13px] font-medium text-foreground truncate">{activeCollectionName}</span>
           {total != null && (
             <span className="text-[11px] text-muted-foreground tabular-nums">
               {total} {total === 1 ? 'entry' : 'entries'}
             </span>
-          )}
+            )}
+          </div>
         </div>
         <div className="flex gap-2">
           <Button size="sm" className="h-7 px-2.5 text-xs gap-1.5" onClick={() => { setCaptureOpen(!captureOpen); setNoteOpen(false); }}>
@@ -817,22 +847,25 @@ export default function App() {
         )}
       </div>
 
-      {/* Filter pills */}
-      <div className="flex items-center gap-1 mb-4 flex-wrap">
+      {/* Filters: one mutually-exclusive group, so it is a ToggleGroup */}
+      <ToggleGroup
+        type="single"
+        value={sourceFilter}
+        onValueChange={(v: string) => { if (v) { setSourceFilter(v as typeof sourceFilter); setPage(1); } }}
+        className="justify-start gap-1 mb-4 flex-wrap"
+      >
         {SOURCE_TYPES.map(t => (
-          <button
+          <ToggleGroupItem
             key={t}
-            onClick={() => { setSourceFilter(t); setPage(1); }}
-            className={`inline-flex items-center gap-1 h-6 px-2 rounded-full text-[11px] font-medium transition-colors ${
-              sourceFilter === t ? 'bg-foreground/[0.09] text-foreground' : 'text-muted-foreground hover:text-foreground hover:bg-accent'
-            }`}
+            value={t}
+            className="h-6 min-w-0 gap-1 rounded-full px-2 text-[11px] font-medium text-muted-foreground hover:bg-accent hover:text-foreground data-[state=on]:bg-foreground/[0.09] data-[state=on]:text-foreground"
           >
             {t === 'all' ? 'All'
               : t === 'starred' ? <><Star className="h-3 w-3" />favorites</>
               : SRC_LABELS[t] || t}
-          </button>
+          </ToggleGroupItem>
         ))}
-      </div>
+      </ToggleGroup>
 
       {/* Content */}
       {loading ? (
@@ -878,9 +911,12 @@ export default function App() {
                 onDragEnd={() => { setDragEntry(null); setDragOver(null); }}
                 className={`grid grid-cols-[3.5rem_minmax(0,1fr)_auto] gap-3 items-start px-2.5 py-2.5 rounded-md cursor-pointer transition-colors animate-fade-in ${i === selected ? 'bg-accent' : 'hover:bg-accent'} ${dragEntry?.id === entry.id ? 'opacity-40' : ''}`}
               >
-                <span className="mt-0.5 inline-flex items-center justify-center h-[18px] px-1.5 rounded border text-[10px] font-medium text-muted-foreground select-none">
+                <Badge
+                  variant="outline"
+                  className="mt-0.5 h-[18px] justify-center px-1.5 text-[10px] font-medium text-muted-foreground select-none"
+                >
                   {SRC_LABELS[entry.source_type] || entry.source_type}
-                </span>
+                </Badge>
                 <div className="min-w-0">
                   <div className="text-[13px] font-medium leading-snug truncate text-foreground">{entry.title}</div>
                   <div
@@ -890,7 +926,9 @@ export default function App() {
                   {entry.tags && entry.tags.length > 0 && (
                     <div className="flex gap-1 mt-1.5 flex-wrap">
                       {entry.tags.map(t => (
-                        <span key={t} className="rounded bg-muted px-1.5 py-0.5 text-[10px] text-muted-foreground">{t}</span>
+                        <Badge key={t} variant="secondary" className="px-1.5 py-0 text-[10px] font-normal text-muted-foreground">
+                          {t}
+                        </Badge>
                       ))}
                     </div>
                   )}
@@ -898,18 +936,20 @@ export default function App() {
                 <div className="flex flex-col items-end gap-1 shrink-0">
                   <div className="flex items-center gap-0.5">
                     <Tip label={entry.starred ? 'Remove from favorites' : 'Add to favorites'}>
-                      <button
+                      <Button
+                        variant="ghost" size="icon"
                         onClick={(e) => { e.stopPropagation(); doToggleStar(entry.id); }}
-                        className={`p-1 rounded transition-colors ${entry.starred ? 'text-yellow-400' : 'text-muted-foreground/40 hover:text-foreground hover:bg-accent'}`}>
+                        className={`h-6 w-6 ${entry.starred ? 'text-yellow-400 hover:text-yellow-400' : 'text-muted-foreground/40 hover:text-foreground'}`}>
                         <Star className="h-3.5 w-3.5" fill={entry.starred ? 'currentColor' : 'none'} />
-                      </button>
+                      </Button>
                     </Tip>
                     <Tip label="Add to collection">
-                      <button
+                      <Button
+                        variant="ghost" size="icon"
                         onClick={(e) => { e.stopPropagation(); openCollections(entry.id); }}
-                        className="p-1 rounded text-muted-foreground/40 hover:text-foreground hover:bg-accent transition-colors">
+                        className="h-6 w-6 text-muted-foreground/40 hover:text-foreground">
                         <FolderPlus className="h-3.5 w-3.5" />
-                      </button>
+                      </Button>
                     </Tip>
                   </div>
                   <span className="text-[10px] text-muted-foreground/60 whitespace-nowrap tabular-nums pr-1">
@@ -944,7 +984,7 @@ export default function App() {
       )}
 
       {/* Detail dialog */}
-      <Dialog open={!!detail} onOpenChange={(open) => { if (!open) { setDetail(null); setDetailContent(null); setRelated(null); setConnectFor(null); } }}>
+      <Dialog open={!!detail} onOpenChange={(open) => { if (!open) { setDetail(null); setDetailContent(null); setRelated(null); } }}>
         <DialogContent className={`${hasSidebar ? 'w-[min(1040px,94vw)]' : 'w-[min(760px,94vw)]'} max-w-none h-[min(720px,88vh)] max-h-[88vh] p-0 gap-0 flex flex-col overflow-hidden`}>
           {detail && (
             <>
@@ -954,19 +994,22 @@ export default function App() {
                   {detail.title}
                 </DialogTitle>
                 <div className="flex items-center gap-0.5 shrink-0">
-                  <button
+                  <Button
+                    variant="ghost" size="sm"
                     onClick={() => doToggleStar(detail.id)}
-                    className={`inline-flex items-center gap-1.5 h-7 px-2 rounded-md text-xs transition-colors ${detail.starred ? 'text-yellow-400' : 'text-muted-foreground hover:text-foreground hover:bg-accent'}`}
+                    className={`h-7 gap-1.5 px-2 text-xs ${detail.starred ? 'text-yellow-400 hover:text-yellow-400' : 'text-muted-foreground hover:text-foreground'}`}
                     title={detail.starred ? 'Remove from favorites' : 'Add to favorites'}>
                     <Star className="h-3.5 w-3.5" fill={detail.starred ? 'currentColor' : 'none'} />
                     {detail.starred ? 'Favorited' : 'Favorite'}
-                  </button>
-                  <button
+                  </Button>
+                  <Button
+                    variant="ghost" size="sm"
                     onClick={() => { setEditing(true); setEditTitle(detail.title); setEditContent(detailContent || ''); }}
-                    className="inline-flex items-center gap-1.5 h-7 px-2 rounded-md text-xs text-muted-foreground hover:text-foreground hover:bg-accent transition-colors">
+                    className="h-7 gap-1.5 px-2 text-xs text-muted-foreground hover:text-foreground">
                     <Pencil className="h-3.5 w-3.5" /> Edit
-                  </button>
-                  <button
+                  </Button>
+                  <Button
+                    variant="ghost" size="sm"
                     onClick={async () => {
                       if (!confirm(`Delete "${detail.title}"?`)) return;
                       try {
@@ -976,9 +1019,9 @@ export default function App() {
                         showToast('Deleted');
                       } catch { showToast('Error'); }
                     }}
-                    className="inline-flex items-center gap-1.5 h-7 px-2 rounded-md text-xs text-muted-foreground hover:text-red-400 hover:bg-accent transition-colors">
+                    className="h-7 gap-1.5 px-2 text-xs text-muted-foreground hover:text-red-400">
                     <Trash2 className="h-3.5 w-3.5" /> Delete
-                  </button>
+                  </Button>
                 </div>
               </div>
 
@@ -1011,7 +1054,8 @@ export default function App() {
 
               {/* Body: reading pane; the sidebar appears only when it has content */}
               <div className={`flex-1 min-h-0 grid ${hasSidebar ? 'md:grid-cols-[minmax(0,1fr)_280px]' : ''}`}>
-                <div className="overflow-y-auto px-5 py-5">
+                <ScrollArea className="h-full">
+                <div className="px-5 py-5">
                   {editing ? (
                     <div className="flex flex-col gap-2 max-w-[68ch]">
                       <Input value={editTitle} onChange={e => setEditTitle(e.target.value)} placeholder="Title" />
@@ -1050,8 +1094,10 @@ export default function App() {
                     </div>
                   )}
                 </div>
+                </ScrollArea>
                 {hasSidebar && (
-                  <aside className="overflow-y-auto border-t md:border-t-0 md:border-l px-4 py-5">
+                  <ScrollArea className="h-full border-t md:border-t-0 md:border-l">
+                  <div className="px-4 py-5">
                     {(detail.derived_from?.length ?? 0) > 0 && (
                       <section className="pb-4 mb-4 border-b last:border-b-0 last:pb-0 last:mb-0">
                         <h4 className="text-[10px] font-medium uppercase tracking-wider text-muted-foreground/70 mb-2">Provenance</h4>
@@ -1101,54 +1147,48 @@ export default function App() {
                               >
                                 {r.title}
                               </a>
-                              <Tip label="Connect this entry to that one">
-                                <button
-                                  onClick={(e) => {
-                                    e.preventDefault(); e.stopPropagation();
-                                    setConnectFor(connectFor === r.id ? null : r.id);
-                                  }}
-                                  className="p-1 rounded text-muted-foreground/40 hover:text-primary hover:bg-accent transition-colors shrink-0"
-                                >
-                                  <Link2 className="h-3.5 w-3.5" />
-                                </button>
-                              </Tip>
-                              {connectFor === r.id && (
-                                <>
-                                  {/* click anywhere else to dismiss */}
-                                  <div className="fixed inset-0 z-10" onClick={() => setConnectFor(null)} />
-                                  <div className="absolute right-0 top-6 z-20 w-36 rounded-md border bg-popover p-1 shadow-md">
-                                    <p className="px-2 py-1 text-[10px] uppercase tracking-wide text-muted-foreground/60">
-                                      Connect as
-                                    </p>
-                                    {CONNECTION_KINDS.map(k => (
-                                      <button
-                                        key={k.value}
-                                        onClick={async () => {
-                                          setConnectFor(null);
-                                          try {
-                                            await fetch(`${API}/api/connections`, {
-                                              method: 'POST', headers: { 'Content-Type': 'application/json' },
-                                              body: JSON.stringify({ from: detail.id, to: r.id, kind: k.value }),
-                                            });
-                                            const rr = await fetch(`${API}/api/entry/${detail.id}/connections`);
-                                            if (rr.ok) setConnections((await rr.json()).connections || []);
-                                            showToast(`Connected: ${k.label}`);
-                                          } catch { showToast('Error'); }
-                                        }}
-                                        className="block w-full rounded px-2 py-1 text-left text-xs hover:bg-accent hover:text-accent-foreground"
-                                      >
-                                        {k.label}
-                                      </button>
-                                    ))}
-                                  </div>
-                                </>
-                              )}
+                              <DropdownMenu>
+                                <DropdownMenuTrigger asChild>
+                                  <Button
+                                    variant="ghost" size="icon"
+                                    title="Connect this entry to that one"
+                                    className="h-6 w-6 shrink-0 text-muted-foreground/40 hover:text-primary"
+                                  >
+                                    <Link2 className="h-3.5 w-3.5" />
+                                  </Button>
+                                </DropdownMenuTrigger>
+                                <DropdownMenuContent align="end" className="w-36">
+                                  <DropdownMenuLabel className="text-[10px] uppercase tracking-wide text-muted-foreground/60">
+                                    Connect as
+                                  </DropdownMenuLabel>
+                                  {CONNECTION_KINDS.map(k => (
+                                    <DropdownMenuItem
+                                      key={k.value}
+                                      className="text-xs"
+                                      onSelect={async () => {
+                                        try {
+                                          await fetch(`${API}/api/connections`, {
+                                            method: 'POST', headers: { 'Content-Type': 'application/json' },
+                                            body: JSON.stringify({ from: detail.id, to: r.id, kind: k.value }),
+                                          });
+                                          const rr = await fetch(`${API}/api/entry/${detail.id}/connections`);
+                                          if (rr.ok) setConnections((await rr.json()).connections || []);
+                                          showToast(`Connected: ${k.label}`);
+                                        } catch { showToast('Error'); }
+                                      }}
+                                    >
+                                      {k.label}
+                                    </DropdownMenuItem>
+                                  ))}
+                                </DropdownMenuContent>
+                              </DropdownMenu>
                             </div>
                           ))}
                         </div>
                       </section>
                     )}
-                  </aside>
+                  </div>
+                  </ScrollArea>
                 )}
               </div>
             </>
@@ -1242,15 +1282,10 @@ export default function App() {
         </DialogContent>
       </Dialog>
 
-      {/* Toast */}
-      {toast && (
-        <div className="fixed bottom-8 left-1/2 -translate-x-1/2 z-[200] bg-card border rounded-lg px-5 py-2 text-sm shadow-lg animate-fade-in select-none">
-          {toast}
-        </div>
-      )}
       </div>
       </main>
-    </div>
+      </SidebarProvider>
+      <Toaster theme={theme} position="bottom-center" />
     </TooltipProvider>
   );
 }
