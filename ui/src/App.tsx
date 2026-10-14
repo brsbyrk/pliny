@@ -5,6 +5,7 @@ import { Card, CardContent } from '@/components/ui/card';
 import { Badge } from '@/components/ui/badge';
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from '@/components/ui/dialog';
 import { Skeleton } from '@/components/ui/skeleton';
+import { ContentBody } from '@/components/ContentBody';
 import { Search, Plus, Sun, Moon, X, ExternalLink, Cloud } from 'lucide-react';
 
 interface Entry {
@@ -56,6 +57,21 @@ function timeAgo(iso: string) {
   const h = Math.floor(mins / 60);
   if (h < 24) return `${h}h`;
   return `${Math.floor(h / 24)}d`;
+}
+
+/**
+ * Make a card snippet safe to inject as HTML. The FTS5 snippet carries <mark>
+ * highlight tags we want to keep, but list snippets are otherwise raw stored
+ * content — so escape everything first, then restore ONLY the mark tags. Any
+ * stored <script>/<img onerror> therefore renders as inert text.
+ */
+function safeSnippet(snippet: string): string {
+  return snippet
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/&lt;mark&gt;/g, '<mark>')
+    .replace(/&lt;\/mark&gt;/g, '</mark>');
 }
 
 export default function App() {
@@ -523,7 +539,7 @@ export default function App() {
                     </div>
                     <div
                       className="text-xs text-muted-foreground leading-relaxed line-clamp-2"
-                      dangerouslySetInnerHTML={{ __html: entry.snippet }}
+                      dangerouslySetInnerHTML={{ __html: safeSnippet(entry.snippet) }}
                     />
                     {entry.tags && entry.tags.length > 0 && (
                       <div className="flex gap-1 mt-1.5 flex-wrap">
@@ -607,7 +623,7 @@ export default function App() {
               <div className="flex-1 min-h-0 grid md:grid-cols-[minmax(0,1fr)_340px]">
               <div className="overflow-y-auto px-6 py-5">
               <div className="mx-auto max-w-3xl space-y-3">
-                <div className="flex flex-wrap gap-2 items-center text-xs text-muted-foreground">
+                <div className="flex flex-wrap gap-2 items-center text-xs text-muted-foreground pb-3 border-b">
                   <Badge variant="outline" className="text-[10px]">
                     {SRC_LABELS[detail.source_type] || detail.source_type}
                   </Badge>
@@ -631,7 +647,7 @@ export default function App() {
                     Open <ExternalLink className="h-3 w-3" />
                   </a>
                 </div>
-                <div className="text-sm leading-relaxed text-foreground/80 whitespace-pre-wrap break-words">
+                <div className="text-sm leading-relaxed text-foreground/80 break-words">
                   {editing ? (
                     <div className="flex flex-col gap-2">
                       <Input value={editTitle} onChange={e => setEditTitle(e.target.value)} placeholder="Title" />
@@ -659,9 +675,9 @@ export default function App() {
                         }}>Save</Button>
                       </div>
                     </div>
-                  ) : detailContent !== null
-                    ? detailContent
-                    : (
+                  ) : detailContent !== null ? (
+                    <ContentBody content={detailContent} sourceType={detail.source_type} />
+                  ) : (
                       <div className="flex items-center gap-2 opacity-40">
                         <div className="h-3 w-3 border-2 border-current border-t-transparent rounded-full animate-spin" />
                         Loading content...

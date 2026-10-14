@@ -80,3 +80,41 @@ body {
 
 .animate-fade-in { animation: fade-in 0.2s ease; }
 .animate-modal-in { animation: modal-in 0.15s ease; }
+
+/* Rendered Markdown/HTML content in the entry detail dialog.
+   Scoped to .content-rendered so it never leaks into the app chrome. */
+.content-rendered { line-height: 1.65; }
+.content-rendered > * + * { margin-top: 0.75rem; }
+.content-rendered h1,
+.content-rendered h2,
+.content-rendered h3,
+.content-rendered h4 {
+  font-weight: 600;
+  line-height: 1.3;
+  margin-top: 1.5rem;
+  color: var(--foreground);
+}
+.content-rendered h1 { font-size: 1.4rem; border-bottom: 1px solid var(--border); padding-bottom: 0.3rem; }
+.content-rendered h2 { font-size: 1.2rem; border-bottom: 1px solid var(--border); padding-bottom: 0.25rem; }
+.content-rendered h3 { font-size: 1.05rem; }
+.content-rendered a { color: var(--primary); text-decoration: none; }
+.content-rendered a:hover { text-decoration: underline; }
+.content-rendered ul { list-style: disc; padding-left: 1.4rem; }
+.content-rendered ol { list-style: decimal; padding-left: 1.4rem; }
+.content-rendered li { margin-top: 0.25rem; }
+.content-rendered code {
+  font-family: var(--font-mono);
+  font-size: 0.85em;
+  background: var(--muted);
+  padding: 0.15em 0.4em;
+  border-radius: 0.3rem;
+}
+.content-rendered pre { background: var(--muted); padding: 0.9rem 1rem; border-radius: 0.5rem; overflow-x: auto; }
+.content-rendered pre code { background: none; padding: 0; font-size: 0.82em; }
+.content-rendered blockquote { border-left: 3px solid var(--border); padding-left: 1rem; color: var(--muted-foreground); }
+.content-rendered table { border-collapse: collapse; width: 100%; font-size: 0.9em; display: block; overflow-x: auto; }
+.content-rendered th,
+.content-rendered td { border: 1px solid var(--border); padding: 0.4rem 0.6rem; text-align: left; }
+.content-rendered th { background: var(--muted); font-weight: 600; }
+.content-rendered img { max-width: 100%; height: auto; border-radius: 0.4rem; }
+.content-rendered hr { border: 0; border-top: 1px solid var(--border); }
