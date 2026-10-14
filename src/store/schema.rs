@@ -21,9 +21,7 @@ CREATE TABLE IF NOT EXISTS entries (
     content      TEXT NOT NULL,
     source_type  TEXT NOT NULL DEFAULT 'web',
     tags         TEXT NOT NULL DEFAULT '[]',
-    auto_tags    TEXT,
     starred      INTEGER NOT NULL DEFAULT 0,
-    archived     INTEGER NOT NULL DEFAULT 0,
     author       TEXT NOT NULL DEFAULT 'human',
     created_at   TEXT DEFAULT (datetime('now')),
     modified_at  TEXT DEFAULT (datetime('now'))
@@ -60,6 +58,13 @@ END;
 CREATE TABLE IF NOT EXISTS embeddings (
     entry_id TEXT PRIMARY KEY REFERENCES entries(id) ON DELETE CASCADE,
     vec      BLOB NOT NULL
+);
+
+-- Key/value metadata about the database itself. Currently one key: which
+-- embedding model produced the vectors in `embeddings`.
+CREATE TABLE IF NOT EXISTS meta (
+    key   TEXT PRIMARY KEY,
+    value TEXT NOT NULL
 );
 
 CREATE INDEX IF NOT EXISTS idx_entries_created_at ON entries(created_at DESC);
@@ -103,7 +108,9 @@ fn run_migrations(conn: &Connection) -> Result<()> {
     // refuses to drop a column an index still references, and the table's own
     // indexes go with it.
     let _ = conn.execute("DROP TABLE IF EXISTS connections", []);
-    for dead in ["derived_from", "confidence"] {
+    // `archived` and `auto_tags` were never read by anything either — the same
+    // defect as `loved`, `derived_from` and `confidence`. Removed as one class.
+    for dead in ["derived_from", "confidence", "archived", "auto_tags"] {
         if cols.iter().any(|c| c == dead) {
             conn.execute(&format!("ALTER TABLE entries DROP COLUMN {dead}"), [])?;
         }

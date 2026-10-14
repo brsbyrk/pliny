@@ -16,7 +16,12 @@ pub struct Config {
     pub data_dir: PathBuf,
     /// TCP port the HTTP dashboard binds to. Default 3131.
     pub port: u16,
-    /// Interface the HTTP dashboard binds to. Default `0.0.0.0` (all interfaces).
+    /// Interface the HTTP dashboard binds to. Defaults to loopback.
+    ///
+    /// The API has NO authentication, so binding it to `0.0.0.0` publishes the
+    /// whole knowledge base — read, write and delete — to anyone who can reach
+    /// the port. The default is therefore `127.0.0.1`; exposing it is an
+    /// explicit act (`PLINY_HOST=0.0.0.0`), and the server says so on startup.
     pub bind_host: String,
     /// Directory holding the ONNX embedding model (`all-MiniLM-L6-v2/`).
     pub model_dir: PathBuf,
@@ -35,7 +40,7 @@ impl Config {
         Self {
             data_dir: env_path("PLINY_DATA_DIR", default_data),
             port: env_u16("PLINY_PORT", 3131),
-            bind_host: env_str("PLINY_HOST", "0.0.0.0"),
+            bind_host: env_str("PLINY_HOST", "127.0.0.1"),
             model_dir: env_path("PLINY_MODEL_DIR", default_models),
         }
     }

@@ -16,11 +16,21 @@ pub fn reindex(config: &pliny::config::Config) -> Result<()> {
         let emb = embedder.embed(&text)?;
         store.insert_embedding(id, &emb)?;
     }
-    println!("Reindexed {total} entries.");
+    // Record the producer, so a later model switch can be detected instead of
+    // silently mixing two vector spaces.
+    store.mark_embeddings(embedder.model_name())?;
+    println!("Reindexed {total} entries with {}.", embedder.model_name());
     Ok(())
 }
 
-/// Load the embedder once if the model is available.
+/// Load the embedder for a command that will EMBED or SEARCH. Refuses when the
+/// stored vectors came from another model, so no command can mix two spaces.
+fn load_embedder_for(store: &pliny::store::Store) -> Option<pliny::search::Embedder> {
+    pliny::search::load_for(store)
+}
+
+/// Load the embedder once if the model is available. UNGUARDED: only `reindex`
+/// should use this, because rebuilding is exactly what fixes a mismatch.
 fn load_embedder() -> Option<pliny::search::Embedder> {
     pliny::config::model_dir().and_then(|d| {
         if pliny::search::Embedder::is_available(&d) {
@@ -59,7 +69,7 @@ pub async fn ingest(config: &pliny::config::Config, url: &str) -> Result<()> {
 
     let db_path = config.data_dir.join("pliny.db");
     let store = pliny::store::Store::open(&db_path)?;
-    let embedder = load_embedder();
+    let embedder = load_embedder_for(&store);
 
     let inserted = insert_with_embedding(&store, &embedder, &entry)?;
     tracing::info!(
@@ -84,7 +94,7 @@ pub async fn search(config: &pliny::config::Config, query: &str) -> Result<()> {
 
     // Same hybrid path as the dashboard and MCP: fuse FTS5 with vector
     // similarity when the embedding model is available.
-    let results = match load_embedder() {
+    let results = match load_embedder_for(&store) {
         Some(embedder) => match embedder.embed(query) {
             Ok(embedding) => store.search_hybrid(query, &embedding, 20)?,
             Err(_) => store.search_fts(query, 20)?,
@@ -114,7 +124,7 @@ pub async fn rss(config: &pliny::config::Config, file: &str) -> Result<()> {
     let monitor = pliny::feed::FeedMonitor::from_file(
         std::path::Path::new(file),
         3600,
-        load_embedder().map(std::sync::Arc::new),
+        load_embedder_for(&store).map(std::sync::Arc::new),
     )?;
 
     monitor.run_loop(store).await
@@ -306,7 +316,7 @@ pub async fn import_file(config: &pliny::config::Config, path: &str, dry_run: bo
         "Paced per host (Reddit is throttled hardest). Re-runnable — a stopped run resumes.\n"
     );
 
-    let embedder = load_embedder();
+    let embedder = load_embedder_for(&store);
     let stats = pliny::import::ingest_file(file_path, &store, embedder.as_ref()).await?;
 
     println!("\nImport complete:");
@@ -373,7 +383,7 @@ pub async fn note(
 
     let db_path = config.data_dir.join("pliny.db");
     let store = pliny::store::Store::open(&db_path)?;
-    let embedder = load_embedder();
+    let embedder = load_embedder_for(&store);
 
     let inserted = insert_with_embedding(&store, &embedder, &entry)?;
     println!(
@@ -444,7 +454,9 @@ fn collection_id(store: &pliny::store::Store, name: &str) -> Result<String> {
 /// List every collection with its size.
 pub fn collections_list(config: &pliny::config::Config) -> Result<()> {
     let store = open_store(config)?;
-    let cols = store.list_collections()?;
+    // `list_all_collections`, not `list_collections`: the dashboard rail shows
+    // Starred too, and the two surfaces must not enumerate different sets.
+    let cols = store.list_all_collections()?;
     if cols.is_empty() {
         println!("No collections yet — create one with `pliny collections new <name>`.");
         return Ok(());

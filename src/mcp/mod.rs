@@ -20,13 +20,9 @@ pub fn run(config: &crate::config::Config) -> Result<()> {
     let db_path = config.data_dir.join("pliny.db");
     let store = Arc::new(Store::open(&db_path)?);
 
-    let embedder = crate::config::model_dir().and_then(|d| {
-        if Embedder::is_available(&d) {
-            Embedder::load(&d).ok()
-        } else {
-            None
-        }
-    });
+    // Same single decision point as the server and the CLI: never rank by
+    // vectors a different model produced.
+    let embedder = crate::search::load_for(&store);
 
     let server = McpServer::new(store, embedder);
     server.run()
@@ -400,10 +396,12 @@ impl McpServer {
 
     /// List the collections an entry can be filed into, with their sizes.
     fn tool_list_collections(&self, _args: &Value) -> Result<String, String> {
-        let cols = self.store.list_collections().map_err(|e| e.to_string())?;
-        if cols.is_empty() {
-            return Ok("No collections yet. Create one with create_collection.".to_string());
-        }
+        // `list_all_collections`, so this agrees with the dashboard and the
+        // CLI. Starred is always present, so there is no empty case.
+        let cols = self
+            .store
+            .list_all_collections()
+            .map_err(|e| e.to_string())?;
         let mut out = String::new();
         for (_, name, count) in cols {
             out.push_str(&format!("{name} ({count} entries)\n"));

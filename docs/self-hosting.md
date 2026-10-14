@@ -57,12 +57,32 @@ with a green build. `ui/node_modules` must exist first — `npm ci` before
 Non-interactive SSH does not read the shell profile, so use the full path
 (`~/.cargo/bin/cargo`) or `bash -lc`.
 
+## Exposure
+
+The dashboard binds **`127.0.0.1`** unless told otherwise. The API has no
+authentication, so binding it anywhere else publishes the whole knowledge base —
+read, write and delete — to everyone who can reach the port.
+
+This server is reached over the LAN, so its unit opts in explicitly:
+
+```ini
+Environment=PLINY_HOST=0.0.0.0
+```
+
+On startup a non-loopback bind logs the address together with a warning naming
+the consequence. Keep the default on a laptop that joins untrusted networks, or
+put an authenticating reverse proxy in front.
+
 ## Environment
 
 `PLINY_DATA_DIR` and `PLINY_MODEL_DIR` are set in two places, and they must agree:
 
 1. `~/.config/systemd/user/pliny.service` — for the service.
 2. `~/.profile` — for the CLI in a login shell.
+
+`PLINY_HOST` belongs **only** in the unit. The CLI does not serve anything, and
+`PLINY_EMBED_MODEL` changes which vectors are written — see "Embedding models"
+below before setting it.
 
 Put them in `~/.profile`, **not** at the end of `~/.bashrc`. Ubuntu's `.bashrc`
 returns early when the shell is not interactive, so exports appended there never
@@ -87,9 +107,37 @@ python3 -c "import sqlite3;c=sqlite3.connect('/data/pliny/pliny.db');print(c.exe
 
 ## Backups
 
-`pliny backup` uploads an encrypted snapshot to the sync server. The database is
-also a single file at `/data/pliny/pliny.db` — copying it while the service runs
-is not safe; use `pliny backup`, or stop the service first.
+`pliny backup` uploads an encrypted snapshot to the sync server. It is safe while
+the service runs: it asks SQLite for a consistent copy under a read transaction,
+so the snapshot includes commits still sitting in the write-ahead log.
+
+Copying `/data/pliny/pliny.db` by hand is **not** safe, for two reasons. The
+database runs in WAL mode, so recent commits live in `pliny.db-wal` and a copy of
+the `.db` alone is missing them — this is silent, and the copy still opens and
+looks fine. Copying a file mid-write also captures a torn state. Copy all three
+files (`pliny.db`, `pliny.db-wal`, `pliny.db-shm`), or stop the service first.
+
+A restore removes the sidecars before it installs the new file. SQLite replays a
+write-ahead log it finds beside a database, so leaving them would let the
+database being replaced partially undo the restore.
+
+## Embedding models
+
+The default model is `all-MiniLM-L6-v2`, an English model. `PLINY_EMBED_MODEL`
+selects another one, for example the multilingual
+`paraphrase-multilingual-MiniLM-L12-v2`.
+
+Changing it does **not** re-embed anything, and the two models place text in
+different spaces — both are 384-dimensional, so nothing about the data reveals
+the mismatch. Vectors from one model compared against the other produce a number
+that looks like a relevance score and means nothing.
+
+Pliny therefore records which model produced the stored vectors and refuses the
+embedder when the configured model differs, logging the reason and falling back
+to keyword search. Run `pliny reindex` after a change; it rebuilds every vector
+and records the model it used. A database written before this record existed
+holds vectors from the default model, which is the only model that could have
+produced them.
 
 ## Pushing to GitHub from the server
 
@@ -100,10 +148,11 @@ Settings → SSH and GPG keys. Until then, push from the Mac and `git pull` here
 
 ## Exposing Pliny to an agent over MCP
 
-`pliny mcp` speaks JSON-RPC over stdio and exposes seven tools: `search`,
-`search`, `ingest`, `note`, `get_entry`, `list_collections`,
-`list_collection_entries`, `create_collection`, `add_to_collection`,
-`remove_from_collection`, `delete_collection`, `star`.
+`pliny mcp` speaks JSON-RPC over stdio and exposes eleven tools: `search`,
+`ingest`, `note`, `get_entry`, `list_collections`, `list_collection_entries`,
+`create_collection`, `add_to_collection`, `remove_from_collection`,
+`delete_collection`, `star`. The CLI covers the same ground with 18 verbs; if you
+add one surface, add the other.
 
 The knowledge base lives on the server, so the MCP server has to run there.
 Wiring it from another machine is a stdio bridge over SSH:

@@ -157,6 +157,59 @@ impl Store {
         Ok(inserted)
     }
 
+    /// Read a metadata value about the database itself.
+    pub fn get_meta(&self, key: &str) -> Result<Option<String>> {
+        let conn = self.conn();
+        let mut stmt = conn.prepare("SELECT value FROM meta WHERE key = ?1")?;
+        let mut rows = stmt.query_map(rusqlite::params![key], |r| r.get::<_, String>(0))?;
+        Ok(rows.next().transpose()?)
+    }
+
+    /// Write a metadata value about the database itself.
+    pub fn set_meta(&self, key: &str, value: &str) -> Result<()> {
+        let conn = self.conn();
+        conn.execute(
+            "INSERT OR REPLACE INTO meta(key, value) VALUES (?1, ?2)",
+            rusqlite::params![key, value],
+        )?;
+        Ok(())
+    }
+
+    /// The key under which the embedding model is recorded.
+    const EMBED_MODEL_KEY: &'static str = "embed_model";
+
+    /// Record which model produced the vectors now stored.
+    pub fn mark_embeddings(&self, model: &str) -> Result<()> {
+        self.set_meta(Self::EMBED_MODEL_KEY, model)
+    }
+
+    /// How many vectors are stored.
+    pub fn count_embeddings(&self) -> Result<usize> {
+        let conn = self.conn();
+        Ok(conn.query_row("SELECT COUNT(*) FROM embeddings", [], |r| r.get(0))?)
+    }
+
+    /// Are the stored vectors comparable with vectors from `model`?
+    ///
+    /// Two different embedding models place text in different spaces. Cosine
+    /// similarity between them is meaningless, and both supported models are
+    /// 384-dimensional, so the shape cannot reveal the mismatch. Without this
+    /// check, setting `PLINY_EMBED_MODEL` and forgetting `pliny reindex` would
+    /// silently rank by a number that means nothing.
+    ///
+    /// A database that holds vectors but no record predates `PLINY_EMBED_MODEL`,
+    /// and there was only one model then — so an unrecorded vector can only
+    /// have come from the default.
+    pub fn vectors_match(&self, model: &str) -> Result<bool> {
+        if self.count_embeddings()? == 0 {
+            return Ok(true);
+        }
+        match self.get_meta(Self::EMBED_MODEL_KEY)? {
+            Some(recorded) => Ok(recorded == model),
+            None => Ok(model == crate::search::DEFAULT_MODEL),
+        }
+    }
+
     /// Store a 384-dim embedding blob linked to an entry id.
     pub fn insert_embedding(&self, entry_id: &str, embedding: &[f32]) -> Result<()> {
         let conn = self.conn();
@@ -398,6 +451,33 @@ impl Store {
         let rows = stmt.query_map([], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)))?;
         rows.collect::<Result<Vec<_>, _>>().map_err(Into::into)
     }
+
+    /// Every collection a user can file into, including the built-in Starred.
+    ///
+    /// `list_collections` returns only rows of the `collections` table, so
+    /// Starred was missing from it — the dashboard showed a rail of
+    /// `All · ★ Starred · <collections>` while the CLI, the MCP tools and
+    /// `/api/collections` enumerated two of the three. An agent told that
+    /// Starred is a collection could not find it, and the size of the same
+    /// library depended on which surface asked.
+    ///
+    /// Starred is still not a row: it stays the `starred` column, so it cannot
+    /// be renamed or deleted and there is nothing to keep in sync. This is the
+    /// single place that presents it, and every surface reads this.
+    pub fn list_all_collections(&self) -> Result<Vec<(String, String, usize)>> {
+        let mut all = Vec::new();
+        all.push((
+            Self::STARRED_COLLECTION.to_string(),
+            "Starred".to_string(),
+            self.count_starred()? as usize,
+        ));
+        all.extend(self.list_collections()?);
+        Ok(all)
+    }
+
+    /// The id the built-in Starred collection is reported under. It is not a
+    /// row of `collections`, so it can never collide with a user's collection.
+    pub const STARRED_COLLECTION: &'static str = "starred";
 
     /// Add an entry to a collection.
     pub fn add_to_collection(&self, collection_id: &str, entry_id: &str) -> Result<bool> {

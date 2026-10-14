@@ -1,7 +1,7 @@
 //! Search engine — FTS5, vector, and hybrid RRF.
 
 mod embed;
-pub use embed::{Embedder, DEFAULT_MODEL, EMBEDDING_DIM, MODEL_ENV};
+pub use embed::{load_for, Embedder, DEFAULT_MODEL, EMBEDDING_DIM, MODEL_ENV};
 
 use anyhow::Result;
 use rusqlite::params;
@@ -31,9 +31,49 @@ pub struct SearchResult {
     pub starred: bool,
 }
 
+/// Turn raw user text into a safe FTS5 MATCH expression.
+///
+/// A search box is not a query language. The raw string used to go straight
+/// into `MATCH ?`, so a single `"` — or the ordinary word `AND` — handed FTS5 a
+/// syntax error. Measured on the live server: `AND`, `NOT`, `*`,
+/// `"unterminated`, `foo AND`, `a OR` and `NEAR(` all answered HTTP 500, which
+/// meant one stray character broke search and the dashboard swallowed the
+/// failure as an empty list.
+///
+/// Every token is therefore quoted as a literal, which makes the operators
+/// ordinary words. A trailing `*` survives, because prefix search is the one
+/// piece of the syntax worth keeping: `rust*` still means "starts with rust".
+/// An input that is only punctuation yields an empty expression, and the caller
+/// returns no hits rather than an error.
+pub fn fts_query(input: &str) -> String {
+    input
+        .split_whitespace()
+        .filter_map(|token| {
+            let prefix = token.ends_with('*') && token.len() > 1;
+            let core: String = token
+                .trim_end_matches('*')
+                .chars()
+                .filter(|c| !c.is_control())
+                .collect();
+            if core.is_empty() {
+                return None;
+            }
+            // Inside a quoted FTS5 string a double quote is escaped by doubling.
+            let quoted = format!("\"{}\"", core.replace('"', "\"\""));
+            Some(if prefix { format!("{quoted}*") } else { quoted })
+        })
+        .collect::<Vec<_>>()
+        .join(" ")
+}
+
 impl Store {
-    /// Full-text search via FTS5 with BM25 ranking.
+    /// Full-text search via FTS5 with BM25 ranking. The query is sanitised by
+    /// [`fts_query`], so it is treated as text and never as syntax.
     pub fn search_fts(&self, query: &str, limit: usize) -> Result<Vec<SearchResult>> {
+        let query = fts_query(query);
+        if query.is_empty() {
+            return Ok(Vec::new());
+        }
         let conn = self.conn();
         let mut stmt = conn.prepare(
             "SELECT e.id, e.title, e.source_url, e.source_type, e.created_at, e.starred, e.tags,
@@ -221,6 +261,80 @@ mod tests {
             SourceType::Web,
             Vec::new(),
         )
+    }
+
+    /// Every input here used to reach FTS5 as syntax and fail. Measured against
+    /// the live server: each one answered HTTP 500, so a single quote character
+    /// broke search and the dashboard silently showed an empty list.
+    #[test]
+    fn hostile_query_text_is_data_not_syntax() {
+        let store = Store::open_in_memory().unwrap();
+        store
+            .insert(&sample_entry(
+                "1",
+                "Rust AND async",
+                "a note about AND and OR",
+            ))
+            .unwrap();
+
+        for q in [
+            "AND",
+            "NOT",
+            "OR",
+            "*",
+            "**",
+            "\"unterminated",
+            "foo AND",
+            "a OR",
+            "NEAR(",
+            "^",
+            "{",
+            "}",
+            "a:b",
+            "a.b",
+            "a-b",
+            "(x)",
+            "AND OR NOT",
+            "'",
+            "\\",
+            "%",
+            "_",
+            "a\"b",
+        ] {
+            let got = store.search_fts(q, 10);
+            assert!(got.is_ok(), "query {q:?} errored: {:?}", got.err());
+        }
+    }
+
+    /// The one piece of FTS syntax worth keeping: a trailing `*` is a prefix.
+    #[test]
+    fn a_trailing_star_still_means_prefix() {
+        let store = Store::open_in_memory().unwrap();
+        store
+            .insert(&sample_entry("1", "Rustlang", "the async runtime story"))
+            .unwrap();
+        assert_eq!(store.search_fts("rustl*", 10).unwrap().len(), 1);
+        assert_eq!(store.search_fts("rustl", 10).unwrap().len(), 0);
+    }
+
+    /// Operators become ordinary words, so a bare `AND` still finds the entry
+    /// that contains it rather than erroring or matching everything.
+    #[test]
+    fn quoted_operators_match_literally() {
+        let store = Store::open_in_memory().unwrap();
+        store
+            .insert(&sample_entry(
+                "1",
+                "Rust AND async",
+                "a note about AND and OR",
+            ))
+            .unwrap();
+        store
+            .insert(&sample_entry("2", "Python", "nothing to see"))
+            .unwrap();
+        let hits = store.search_fts("AND", 10).unwrap();
+        assert_eq!(hits.len(), 1);
+        assert_eq!(hits[0].id, "1");
     }
 
     #[test]

@@ -265,6 +265,41 @@ fn pick_output(session: &ort::session::Session) -> Result<(String, OutputKind)> 
     Ok((output.name().to_string(), kind))
 }
 
+/// Load the configured embedder **only if** the vectors already stored are
+/// comparable with it.
+///
+/// One decision point, so the HTTP server, the MCP server and the CLI cannot
+/// disagree about whether semantic search is safe.
+///
+/// Two embedding models place text in different spaces, and both are
+/// 384-dimensional, so nothing about the data reveals a mismatch. Setting
+/// `PLINY_EMBED_MODEL` and forgetting `pliny reindex` would otherwise rank by
+/// cosine similarity between incomparable vectors — a number with no meaning
+/// that still looks like a relevance score. Refusing the embedder degrades to
+/// keyword search, which is honest; `pliny reindex` restores the full path.
+pub fn load_for(store: &crate::store::Store) -> Option<Embedder> {
+    let dir = crate::config::model_dir()?;
+    if !Embedder::is_available(&dir) {
+        return None;
+    }
+    let embedder = Embedder::load(&dir).ok()?;
+    match store.vectors_match(embedder.model_name()) {
+        Ok(true) => Some(embedder),
+        Ok(false) => {
+            tracing::warn!(
+                "stored embeddings were produced by a different model than {:?} — \
+                 semantic search is DISABLED until `pliny reindex` rebuilds them",
+                embedder.model_name()
+            );
+            None
+        }
+        Err(e) => {
+            tracing::warn!("could not check which model made the stored embeddings: {e}");
+            None
+        }
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

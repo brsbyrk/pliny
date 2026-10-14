@@ -111,11 +111,17 @@ pliny star --off <id>                   # remove the star
 pliny random                    # one random entry
 pliny on-this-day               # captured on this day in earlier years
 
+# Serve
+pliny serve                     # dashboard + API on http://127.0.0.1:3131
+
+The dashboard binds `127.0.0.1`. The API has **no authentication**, so publishing
+it to a network is an explicit act: `PLINY_HOST=0.0.0.0`. A non-loopback bind logs
+a warning naming what that exposes.
+
 # For agents
 pliny mcp                       # MCP server (stdio)
 
 # Serve the dashboard
-pliny serve                     # http://localhost:3131
 ```
 
 `collections` and `star` are **idempotent**, so they are safe to re-run from a
@@ -133,6 +139,12 @@ pliny reindex    # rebuild embeddings after a schema or model change
 Embeddings are stored in a plain SQLite table and searched with an exact scan.
 The crate contains **zero `unsafe`** — `unsafe_code` is denied at the compiler
 level, with no exceptions.
+
+The model that produced the stored vectors is recorded. Comparing vectors from two
+different models yields a number that looks like a relevance score and means
+nothing, and both supported models are 384-dimensional, so the mismatch is
+invisible in the data: set `PLINY_EMBED_MODEL` and Pliny falls back to keyword
+search until `pliny reindex` rebuilds the vectors.
 
 ## Sync (optional)
 
@@ -180,10 +192,14 @@ Primary extraction has no external API dependency. Enrichment is optional and si
 
 Stored at the OS-specific data directory (`~/Library/Application Support/pliny/` on macOS, `~/.local/share/pliny/` on Linux). Override with `PLINY_DATA_DIR`.
 
+The database runs in WAL mode, so `pliny.db-wal` holds recent commits. Copying
+`pliny.db` alone loses them; use `pliny backup`, which asks SQLite for a
+consistent snapshot and is safe to run while the server is up.
+
 ## Tests
 
 ```bash
-cargo test     # 117 tests — extractors, store, search, API, MCP, backup, import, feed
+cargo test     # 134 tests — extractors, store, search, API, MCP, CLI, backup, import, feed
 ```
 
 ## License

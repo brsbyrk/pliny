@@ -61,6 +61,17 @@ pub fn router(state: Arc<AppState>) -> Router {
         .with_state(state)
 }
 
+/// Turn a store failure into a 500 **without discarding the reason**.
+///
+/// Every handler used to do `.map_err(internal_error)`,
+/// so the API answered 500 and the cause vanished — the server logged only its
+/// startup lines. The same failure was reported in full over MCP and destroyed
+/// over HTTP, which made the dashboard the one surface you could not debug.
+fn internal_error(e: impl std::fmt::Display) -> StatusCode {
+    tracing::error!("store error: {e}");
+    StatusCode::INTERNAL_SERVER_ERROR
+}
+
 /// Start the server.
 pub async fn serve(config: &Config) -> Result<()> {
     let db_path = config.data_dir.join("pliny.db");
@@ -88,6 +99,23 @@ pub async fn serve(config: &Config) -> Result<()> {
         }
     };
 
+    // Refuse to rank by vectors from another model.
+    let embedder = embedder.filter(|e| match store.vectors_match(e.model_name()) {
+        Ok(true) => true,
+        Ok(false) => {
+            tracing::warn!(
+                "stored embeddings were produced by a different model than {:?} — semantic \
+                 search is DISABLED until `pliny reindex` rebuilds them",
+                e.model_name()
+            );
+            false
+        }
+        Err(err) => {
+            tracing::warn!("could not check which model made the stored embeddings: {err}");
+            false
+        }
+    });
+
     if embedder.is_some() {
         tracing::info!("Embeddings enabled (384-dim)");
     }
@@ -104,7 +132,17 @@ pub async fn serve(config: &Config) -> Result<()> {
     let app = router(state);
 
     let addr: SocketAddr = format!("{}:{}", config.bind_host, config.port).parse()?;
-    tracing::info!("Pliny → http://{addr}");
+    if addr.ip().is_loopback() {
+        tracing::info!("Pliny → http://{addr}");
+    } else {
+        // Say it plainly: this API has no authentication at all.
+        tracing::warn!(
+            "Pliny → http://{addr} — LISTENING ON A NON-LOOPBACK ADDRESS, AND THE API HAS NO \
+             AUTHENTICATION. Anyone who can reach this port can read, write and delete the \
+             knowledge base. Set PLINY_HOST=127.0.0.1 to restrict it, or put it behind a \
+             reverse proxy that authenticates."
+        );
+    }
 
     let listener = tokio::net::TcpListener::bind(addr).await?;
     axum::serve(listener, app).await?;
@@ -165,24 +203,21 @@ async fn search(
             state
                 .store
                 .get_collection_entries(cid, params.limit)
-                .map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)?
+                .map_err(internal_error)?
         } else if params.from.is_some() || params.to.is_some() {
             state
                 .store
                 .list_by_date(params.from.as_deref(), params.to.as_deref(), params.limit)
-                .map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)?
+                .map_err(internal_error)?
         } else {
             state
                 .store
                 .list_recent(params.limit)
-                .map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)?
+                .map_err(internal_error)?
         };
         // Each view carries its OWN size. Reporting the library total under a
         // collection or Starred list is how "6 entries" appeared above one row.
-        let mut starred = state
-            .store
-            .list_starred()
-            .map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)?;
+        let mut starred = state.store.list_starred().map_err(internal_error)?;
         starred.truncate(params.limit);
         let (entries, total) = if let Some(cid) = params.collection.as_deref() {
             (results, state.store.count_in_collection(cid).unwrap_or(0))
@@ -207,7 +242,7 @@ async fn search(
         },
         None => state.store.search_fts(&query, params.limit),
     }
-    .map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)?;
+    .map_err(internal_error)?;
 
     Ok(Json(serde_json::json!({
         "entries": results,
@@ -275,10 +310,7 @@ async fn ingest(
 
 /// Return the total number of stored entries.
 async fn stats(State(state): State<Arc<AppState>>) -> Result<Json<serde_json::Value>, StatusCode> {
-    let count = state
-        .store
-        .count()
-        .map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)?;
+    let count = state.store.count().map_err(internal_error)?;
     Ok(Json(serde_json::json!({"total_entries": count})))
 }
 
@@ -331,7 +363,7 @@ async fn create_note(
     };
 
     crate::store::store_entry(&state.store, state.embedder.as_deref(), &entry)
-        .map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)?;
+        .map_err(internal_error)?;
 
     Ok(Json(
         serde_json::json!({"status": "created", "entry_id": id}),
@@ -344,10 +376,7 @@ async fn get_entry(
     State(state): State<Arc<AppState>>,
     axum::extract::Path(id): axum::extract::Path<String>,
 ) -> Result<Json<serde_json::Value>, StatusCode> {
-    let entry = state
-        .store
-        .get_entry(&id)
-        .map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)?;
+    let entry = state.store.get_entry(&id).map_err(internal_error)?;
 
     match entry {
         Some(e) => Ok(Json(serde_json::json!({
@@ -380,10 +409,7 @@ async fn delete_entry(
     State(state): State<Arc<AppState>>,
     axum::extract::Path(id): axum::extract::Path<String>,
 ) -> Result<Json<serde_json::Value>, StatusCode> {
-    let deleted = state
-        .store
-        .delete(&id)
-        .map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)?;
+    let deleted = state.store.delete(&id).map_err(internal_error)?;
     Ok(Json(serde_json::json!({"deleted": deleted})))
 }
 
@@ -398,7 +424,7 @@ async fn update_entry(
     let current = state
         .store
         .get_entry(&id)
-        .map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)?
+        .map_err(internal_error)?
         .ok_or(StatusCode::NOT_FOUND)?;
 
     let title = body.title.unwrap_or(current.title);
@@ -407,7 +433,7 @@ async fn update_entry(
     let updated = state
         .store
         .update(&id, &title, &content)
-        .map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)?;
+        .map_err(internal_error)?;
     Ok(Json(serde_json::json!({"updated": updated})))
 }
 
@@ -416,19 +442,13 @@ async fn toggle_star(
     State(state): State<Arc<AppState>>,
     axum::extract::Path(id): axum::extract::Path<String>,
 ) -> Result<Json<serde_json::Value>, StatusCode> {
-    let starred = state
-        .store
-        .toggle_star(&id)
-        .map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)?;
+    let starred = state.store.toggle_star(&id).map_err(internal_error)?;
     Ok(Json(serde_json::json!({"starred": starred})))
 }
 
 /// Return one randomly chosen entry as a summary, or 404 when the base is empty.
 async fn random(State(state): State<Arc<AppState>>) -> Result<Json<serde_json::Value>, StatusCode> {
-    let entry = state
-        .store
-        .random_entry()
-        .map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)?;
+    let entry = state.store.random_entry().map_err(internal_error)?;
     match entry {
         Some(e) => Ok(Json(serde_json::json!({
             "id": e.id.to_string(), "title": e.title, "source_url": e.source_url,
@@ -442,10 +462,7 @@ async fn random(State(state): State<Arc<AppState>>) -> Result<Json<serde_json::V
 async fn on_this_day(
     State(state): State<Arc<AppState>>,
 ) -> Result<Json<serde_json::Value>, StatusCode> {
-    let entries = state
-        .store
-        .on_this_day()
-        .map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)?;
+    let entries = state.store.on_this_day().map_err(internal_error)?;
     Ok(Json(serde_json::json!({ "entries": entries })))
 }
 
@@ -466,10 +483,7 @@ async fn related_entries(
     State(state): State<Arc<AppState>>,
     axum::extract::Path(id): axum::extract::Path<String>,
 ) -> Result<Json<serde_json::Value>, StatusCode> {
-    let entry = state
-        .store
-        .get_entry(&id)
-        .map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)?;
+    let entry = state.store.get_entry(&id).map_err(internal_error)?;
 
     let Some(entry) = entry else {
         return Ok(Json(serde_json::json!({"related": []})));
@@ -479,13 +493,11 @@ async fn related_entries(
     // would re-read the 86MB model on every request.
     if let Some(embedder) = &state.embedder {
         let text = crate::search::Embedder::embed_entry(&entry.title, &entry.content);
-        let embedding = embedder
-            .embed(&text)
-            .map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)?;
+        let embedding = embedder.embed(&text).map_err(internal_error)?;
         let related = state
             .store
             .search_vec(&embedding, 6)
-            .map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)?;
+            .map_err(internal_error)?;
         let ids: Vec<String> = related
             .into_iter()
             .filter(|(rid, score)| rid != &id && *score >= RELATED_MIN_SCORE)
@@ -508,7 +520,7 @@ async fn related_entries(
     let results = state
         .store
         .search_fts(&keywords, 6)
-        .map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)?;
+        .map_err(internal_error)?;
     let ids: Vec<String> = results
         .into_iter()
         .filter(|r| r.id != id)
@@ -533,10 +545,9 @@ struct CollectionBody {
 async fn list_collections(
     State(state): State<Arc<AppState>>,
 ) -> Result<Json<serde_json::Value>, StatusCode> {
-    let cols = state
-        .store
-        .list_collections()
-        .map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)?;
+    // Not `list_collections`: the rail shows Starred as well, and every surface
+    // must enumerate the same set.
+    let cols = state.store.list_all_collections().map_err(internal_error)?;
     let items: Vec<_> = cols
         .into_iter()
         .map(|(id, name, count)| serde_json::json!({"id": id, "name": name, "count": count}))
@@ -553,7 +564,7 @@ async fn create_collection(
     let id = state
         .store
         .create_collection(&name)
-        .map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)?;
+        .map_err(internal_error)?;
     Ok(Json(serde_json::json!({"id": id, "name": name})))
 }
 
@@ -568,7 +579,7 @@ async fn add_to_collection(
     let added = state
         .store
         .add_to_collection(&id, &entry_id)
-        .map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)?;
+        .map_err(internal_error)?;
     Ok(Json(serde_json::json!({"added": added})))
 }
 
@@ -577,10 +588,7 @@ async fn delete_collection(
     State(state): State<Arc<AppState>>,
     axum::extract::Path(id): axum::extract::Path<String>,
 ) -> Result<Json<serde_json::Value>, StatusCode> {
-    let deleted = state
-        .store
-        .delete_collection(&id)
-        .map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)?;
+    let deleted = state.store.delete_collection(&id).map_err(internal_error)?;
     Ok(Json(serde_json::json!({"deleted": deleted})))
 }
 
@@ -594,7 +602,7 @@ async fn remove_from_collection(
     let removed = state
         .store
         .remove_from_collection(&id, &entry_id)
-        .map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)?;
+        .map_err(internal_error)?;
     Ok(Json(serde_json::json!({"removed": removed})))
 }
 
@@ -606,7 +614,7 @@ async fn entry_collections(
     let cols = state
         .store
         .collections_for_entry(&id)
-        .map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)?;
+        .map_err(internal_error)?;
     Ok(Json(serde_json::json!({"collections": cols})))
 }
 
@@ -713,9 +721,11 @@ async fn sync_account(
     };
     crate::backup::signup(&cfg, &body.password)
         .await
-        .map_err(|_| StatusCode::BAD_GATEWAY)?;
-    crate::backup::save_config(&state.data_dir, &cfg)
-        .map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)?;
+        .map_err(|e| {
+            tracing::error!("upstream failed: {e}");
+            StatusCode::BAD_GATEWAY
+        })?;
+    crate::backup::save_config(&state.data_dir, &cfg).map_err(internal_error)?;
     Ok(Json(serde_json::json!({ "configured": true })))
 }
 
@@ -725,7 +735,7 @@ async fn sync_backup(
     Json(body): Json<SyncPasswordBody>,
 ) -> Result<Json<serde_json::Value>, StatusCode> {
     let sync = crate::backup::load_config(&state.data_dir)
-        .map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)?
+        .map_err(internal_error)?
         .ok_or(StatusCode::PRECONDITION_FAILED)?;
 
     // Consistent snapshot (safe while the DB is open).
@@ -733,12 +743,12 @@ async fn sync_backup(
     state
         .store
         .backup_snapshot(&snapshot)
-        .map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)?;
+        .map_err(internal_error)?;
 
     let result = crate::backup::backup(&sync, &body.password, &snapshot).await;
     std::fs::remove_file(&snapshot).ok();
 
-    result.map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)?;
+    result.map_err(internal_error)?;
     Ok(Json(serde_json::json!({ "backed_up": true })))
 }
 
@@ -748,12 +758,12 @@ async fn sync_restore(
     Json(body): Json<SyncPasswordBody>,
 ) -> Result<Json<serde_json::Value>, StatusCode> {
     let sync = crate::backup::load_config(&state.data_dir)
-        .map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)?
+        .map_err(internal_error)?
         .ok_or(StatusCode::PRECONDITION_FAILED)?;
 
     let db_path = state.data_dir.join("pliny.db");
     crate::backup::restore(&sync, &body.password, &db_path)
         .await
-        .map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)?;
+        .map_err(internal_error)?;
     Ok(Json(serde_json::json!({ "restored": true })))
 }

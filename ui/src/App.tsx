@@ -61,6 +61,21 @@ interface Stats { total_entries: number; }
 const API = '';
 const PER_PAGE = 24;
 const SOURCE_TYPES = ['all', 'web', 'x', 'youtube', 'github', 'reddit', 'note', 'starred'] as const;
+
+/**
+ * The built-in Starred collection, as one constant.
+ *
+ * It is not a row of the `collections` table — it stays the `starred` column,
+ * so it cannot be renamed or deleted. `/api/collections` includes it anyway,
+ * because otherwise the CLI, the MCP tools and this rail would enumerate
+ * different sets; the rail then drops it, because Starred has its own row here
+ * (a drop target needs a fixed id).
+ */
+const STARRED_COLLECTION = 'starred';
+
+function userCollections(cols: { id: string; name: string; count: number }[]) {
+  return cols.filter(c => c.id !== STARRED_COLLECTION);
+}
 type SourceFilter = (typeof SOURCE_TYPES)[number];
 type Theme = 'dark' | 'light';
 
@@ -231,7 +246,7 @@ export default function App() {
   const fetchCollections = useCallback(async () => {
     try {
       const r = await fetch(`${API}/api/collections`);
-      if (r.ok) setCollections((await r.json()).collections || []);
+      if (r.ok) setCollections(userCollections((await r.json()).collections || []));
     } catch { /* */ }
   }, []);
 
@@ -278,7 +293,7 @@ export default function App() {
         fetch(`${API}/api/collections`),
         fetch(`${API}/api/entry/${entryId}/collections`),
       ]);
-      if (cr.ok) setCollections((await cr.json()).collections || []);
+      if (cr.ok) setCollections(userCollections((await cr.json()).collections || []));
       if (mr.ok) setColMembers((await mr.json()).collections || []);
     } catch { /* */ }
     setColOpen(true);
