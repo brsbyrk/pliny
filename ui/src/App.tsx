@@ -146,6 +146,9 @@ export default function App() {
   const [newCol, setNewCol] = useState('');
   // Collection ids the currently-open entry belongs to.
   const [colMembers, setColMembers] = useState<string[]>([]);
+  // The row being dragged, and the rail item it is hovering over.
+  const [dragEntry, setDragEntry] = useState<Entry | null>(null);
+  const [dragOver, setDragOver] = useState<string | null>(null);
   const [theme, setTheme] = useState<Theme>(() => {
     if (typeof window === 'undefined') return 'dark';
     return window.matchMedia('(prefers-color-scheme: light)').matches ? 'light' : 'dark';
@@ -279,6 +282,53 @@ export default function App() {
       }
     } catch { /* */ }
   };
+
+  /** File a dragged entry into a collection — or star it — from the rail. */
+  const fileInto = async (target: string, entry: Entry) => {
+    try {
+      if (target === 'starred') {
+        // The endpoint TOGGLES, so a drop must never un-star an existing
+        // favourite: check the row's own state first and no-op when it is set.
+        if (entry.starred) { showToast('Already in Starred'); return; }
+        const r = await fetch(`${API}/api/entry/${entry.id}/star`, { method: 'POST' });
+        if (!r.ok) { showToast('Error'); return; }
+        setEntries(prev => prev.map(e => (e.id === entry.id ? { ...e, starred: true } : e)));
+        showToast('Starred');
+      } else {
+        const r = await fetch(`${API}/api/collection/${target}/add`, {
+          method: 'POST', headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ entry_id: entry.id }),
+        });
+        if (!r.ok) { showToast('Error'); return; }
+        showToast(`Added to ${collections.find(c => c.id === target)?.name ?? 'collection'}`);
+      }
+      await fetchCollections();
+      if (collectionFilter === target) fetchEntries(query, page);
+    } catch { showToast('Error'); }
+  };
+
+  /** Drop-target wiring for one rail item. */
+  const dropProps = (target: string) => ({
+    onDragOver: (e: React.DragEvent) => {
+      // Gate on the TRANSFER, not on React state: `dragEntry` only exists after
+      // a re-render, and a drop that arrives before one would be refused.
+      if (!e.dataTransfer.types.includes('text/plain')) return;
+      e.preventDefault();
+      e.dataTransfer.dropEffect = 'copy';
+      if (dragOver !== target) setDragOver(target);
+    },
+    onDragLeave: () => setDragOver(d => (d === target ? null : d)),
+    onDrop: (e: React.DragEvent) => {
+      e.preventDefault();
+      // The id travels with the drag, so the drop does not depend on a render
+      // having happened since dragstart (state would be stale on a fast drop).
+      const id = e.dataTransfer.getData('text/plain');
+      const entry = (id ? entries.find(x => x.id === id) : undefined) ?? dragEntry;
+      if (entry) fileInto(target, entry);
+      setDragOver(null);
+      setDragEntry(null);
+    },
+  });
 
   /** Delete a user collection (the built-in Starred is not in this table). */
   const deleteCollection = async (id: string) => {
@@ -542,7 +592,11 @@ export default function App() {
             <Inbox className="h-3.5 w-3.5 shrink-0 opacity-70" />
             <span className="truncate flex-1 text-left">All entries</span>
           </button>
-          <button onClick={() => { setCollectionFilter('starred'); setPage(1); }} className={railItem(collectionFilter === 'starred')}>
+          <button
+            onClick={() => { setCollectionFilter('starred'); setPage(1); }}
+            {...dropProps('starred')}
+            className={railItem(collectionFilter === 'starred') + (dragOver === 'starred' ? ' ring-1 ring-inset ring-primary/70' : '')}
+          >
             <Star className="h-3.5 w-3.5 shrink-0" fill={collectionFilter === 'starred' ? 'currentColor' : 'none'} />
             <span className="truncate flex-1 text-left">Starred</span>
           </button>
@@ -556,7 +610,11 @@ export default function App() {
         <nav className="flex flex-col gap-0.5 flex-1 overflow-y-auto -mx-1 px-1">
           {collections.map(c => (
             <div key={c.id} className="group relative flex items-center">
-              <button onClick={() => { setCollectionFilter(c.id); setPage(1); }} className={railItem(collectionFilter === c.id) + ' pr-6'}>
+              <button
+                onClick={() => { setCollectionFilter(c.id); setPage(1); }}
+                {...dropProps(c.id)}
+                className={railItem(collectionFilter === c.id) + ' pr-6' + (dragOver === c.id ? ' ring-1 ring-inset ring-primary/70' : '')}
+              >
                 <Folder className="h-3.5 w-3.5 shrink-0 opacity-70" />
                 <span className="truncate flex-1 text-left">{c.name}</span>
                 <span className="text-[10px] text-muted-foreground/50 tabular-nums">{c.count}</span>
@@ -750,7 +808,14 @@ export default function App() {
                 key={entry.id}
                 data-row={i}
                 onClick={() => { setSelected(i); openDetail(entry); }}
-                className={`grid grid-cols-[3.5rem_minmax(0,1fr)_auto] gap-3 items-start px-2.5 py-2.5 rounded-md cursor-pointer transition-colors animate-fade-in ${i === selected ? 'bg-accent' : 'hover:bg-accent'}`}
+                draggable
+                onDragStart={(e) => {
+                  setDragEntry(entry);
+                  e.dataTransfer.effectAllowed = 'copy';
+                  e.dataTransfer.setData('text/plain', entry.id);
+                }}
+                onDragEnd={() => { setDragEntry(null); setDragOver(null); }}
+                className={`grid grid-cols-[3.5rem_minmax(0,1fr)_auto] gap-3 items-start px-2.5 py-2.5 rounded-md cursor-pointer transition-colors animate-fade-in ${i === selected ? 'bg-accent' : 'hover:bg-accent'} ${dragEntry?.id === entry.id ? 'opacity-40' : ''}`}
               >
                 <span className="mt-0.5 inline-flex items-center justify-center h-[18px] px-1.5 rounded border text-[10px] font-medium text-muted-foreground select-none">
                   {SRC_LABELS[entry.source_type] || entry.source_type}
