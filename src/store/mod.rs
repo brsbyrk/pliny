@@ -394,7 +394,7 @@ impl Store {
     pub fn on_this_day(&self) -> Result<Vec<crate::search::SearchResult>> {
         let conn = self.conn();
         let mut stmt = conn.prepare(
-            "SELECT id, title, source_url, source_type, created_at, starred, coalesce(tags, '[]'), substr(content, 1, 200), loved
+            "SELECT id, title, source_url, source_type, created_at, starred, coalesce(tags, '[]'), substr(content, 1, 1000), loved
              FROM entries WHERE strftime('%m-%d', created_at) = strftime('%m-%d', 'now')
              ORDER BY created_at DESC LIMIT 20"
         )?;
@@ -453,7 +453,7 @@ impl Store {
         let conn = self.conn();
         let mut stmt = conn.prepare(
             "SELECT id, title, source_url, source_type, created_at, starred,
-                    coalesce(tags, '[]'), substr(content, 1, 200), loved
+                    coalesce(tags, '[]'), substr(content, 1, 1000), loved
              FROM entries ORDER BY created_at DESC LIMIT ?1",
         )?;
         let rows = stmt.query_map(rusqlite::params![limit], |row| {
@@ -478,7 +478,7 @@ impl Store {
         let conn = self.conn();
         let mut stmt = conn.prepare(
             "SELECT id, title, source_url, source_type, created_at, starred,
-                    coalesce(tags, '[]'), substr(content, 1, 200), loved
+                    coalesce(tags, '[]'), substr(content, 1, 1000), loved
              FROM entries WHERE starred = 1 ORDER BY created_at DESC",
         )?;
         let rows = stmt.query_map([], |row| {
@@ -507,7 +507,7 @@ impl Store {
         let conn = self.conn();
         let mut stmt = conn.prepare(
             "SELECT e.id, e.title, e.source_url, e.source_type, e.created_at, e.starred,
-                    coalesce(e.tags, '[]'), substr(e.content, 1, 200), e.loved
+                    coalesce(e.tags, '[]'), substr(e.content, 1, 1000), e.loved
              FROM entries e
              JOIN collection_entries ce ON e.id = ce.entry_id
              WHERE ce.collection_id = ?1

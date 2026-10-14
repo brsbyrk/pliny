@@ -6,7 +6,10 @@ import { Badge } from '@/components/ui/badge';
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from '@/components/ui/dialog';
 import { Skeleton } from '@/components/ui/skeleton';
 import { ContentBody } from '@/components/ContentBody';
-import { Search, Plus, Sun, Moon, X, ExternalLink, Cloud } from 'lucide-react';
+import {
+  Search, Plus, Sun, Moon, X, ExternalLink, Cloud,
+  Star, Heart, FolderPlus, FolderOpen, BookOpen, Pencil, Trash2, Link2, ChevronLeft, ChevronRight,
+} from 'lucide-react';
 
 interface Entry {
   id: string;
@@ -73,6 +76,29 @@ function safeSnippet(snippet: string): string {
     .replace(/>/g, '&gt;')
     .replace(/&lt;mark&gt;/g, '<mark>')
     .replace(/&lt;\/mark&gt;/g, '</mark>');
+}
+
+/**
+ * Reduce raw stored content (HTML or Markdown) to readable plain text for a
+ * card snippet, keeping the FTS <mark> highlights intact. Without this a GitHub
+ * README card shows the literal source: `<p align="center"> <img src=...` and
+ * `ripgrep (rg) -----------`.
+ */
+function toPlainText(s: string): string {
+  return s
+    .replace(/!\[[^\]]*\]\([^)]*\)/g, ' ')
+    .replace(/\[([^\]]*)\]\([^)]*\)/g, '$1')
+    .replace(/<\/?(?!mark\b)[a-zA-Z][^>]*>/g, ' ')
+    // A snippet is cut at 200 chars, so it can END mid-tag with no closing '>'.
+    .replace(/<[^>]*$/, ' ')
+    .replace(/^\s{0,3}#{1,6}\s+/gm, '')
+    .replace(/^\s{0,3}[-*+]\s+/gm, '')
+    .replace(/^\s{0,3}\d+\.\s+/gm, '')
+    .replace(/^\s{0,3}[-=]{2,}\s*$/gm, ' ')
+    .replace(/[*_~`|>]+/g, ' ')
+    .replace(/&(?:[a-z]+|#\d+);/gi, ' ')
+    .replace(/\s+/g, ' ')
+    .trim();
 }
 
 /** Strip the scheme from a URL so a source link reads compactly. */
@@ -253,7 +279,7 @@ export default function App() {
       if (d.status === 'ingested') {
         setCaptureUrl(''); setCaptureOpen(false);
         fetchEntries(query, page); fetchStats();
-        showToast('✓ Saved');
+        showToast('Saved');
       } else if (d.status === 'duplicate') {
         setCaptureUrl(''); setCaptureOpen(false);
         showToast('Already saved');
@@ -278,7 +304,7 @@ export default function App() {
       if (d.status === 'created') {
         setNoteText(''); setNoteTitle(''); setNoteOpen(false);
         fetchEntries(query, page); fetchStats();
-        showToast('✓ Note saved');
+        showToast('Note saved');
       }
     } catch { showToast('Error'); }
     finally { setSavingNote(false); }
@@ -304,7 +330,7 @@ export default function App() {
         method: 'POST', headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ email: syncEmail.trim(), server_url: syncServerUrl.trim(), password: syncPassword }),
       });
-      if (r.ok) { setSyncConfigured(true); setSyncPassword(''); showToast('✓ Sync account connected'); }
+      if (r.ok) { setSyncConfigured(true); setSyncPassword(''); showToast('Sync account connected'); }
       else showToast('Sync account failed');
     } catch { showToast('Error'); }
     finally { setSyncing(false); }
@@ -318,7 +344,7 @@ export default function App() {
         method: 'POST', headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ password: syncPassword }),
       });
-      if (r.ok) { showToast(action === 'backup' ? '✓ Backed up' : '✓ Restored'); setSyncPassword(''); fetchEntries(query, page); fetchStats(); }
+      if (r.ok) { showToast(action === 'backup' ? 'Backed up' : 'Restored'); setSyncPassword(''); fetchEntries(query, page); fetchStats(); }
       else showToast(`${action} failed`);
     } catch { showToast('Error'); }
     finally { setSyncing(false); }
@@ -500,7 +526,10 @@ export default function App() {
             className="cursor-pointer select-none"
             onClick={() => { setSourceFilter(t); setPage(1); }}
           >
-            {t === 'all' ? 'All' : t === 'starred' ? '★ starred' : t === 'loved' ? '♥ loved' : SRC_LABELS[t] || t}
+            {t === 'all' ? 'All'
+              : t === 'starred' ? <span className="inline-flex items-center gap-1"><Star className="h-3 w-3" />starred</span>
+              : t === 'loved' ? <span className="inline-flex items-center gap-1"><Heart className="h-3 w-3" />loved</span>
+              : SRC_LABELS[t] || t}
           </Badge>
         ))}
       </div>
@@ -509,11 +538,11 @@ export default function App() {
       <div className="flex items-center justify-center gap-2 mb-5">
         {month ? (
           <>
-            <Button variant="ghost" size="icon" className="h-7 w-7" onClick={() => shiftMonth(-1)}>←</Button>
+            <Button variant="ghost" size="icon" className="h-7 w-7" onClick={() => shiftMonth(-1)}><ChevronLeft className="h-4 w-4" /></Button>
             <span className="text-xs font-medium text-muted-foreground tabular-nums min-w-[130px] text-center">
               {fmtMonth(month)}
             </span>
-            <Button variant="ghost" size="icon" className="h-7 w-7" onClick={() => shiftMonth(1)}>→</Button>
+            <Button variant="ghost" size="icon" className="h-7 w-7" onClick={() => shiftMonth(1)}><ChevronRight className="h-4 w-4" /></Button>
             <Button variant="ghost" size="sm" className="text-[10px] text-muted-foreground ml-2"
               onClick={() => setMonth(null)}>All time</Button>
           </>
@@ -523,7 +552,7 @@ export default function App() {
               const now = new Date();
               setMonth(`${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}`);
             }}>
-            Browse by month →
+            <span className="inline-flex items-center gap-1">Browse by month <ChevronRight className="h-3 w-3" /></span>
           </Button>
         )}
       </div>
@@ -537,8 +566,8 @@ export default function App() {
         </div>
       ) : filtered.length === 0 ? (
         <div className="text-center py-16 text-muted-foreground">
-          <div className="text-2xl mb-3 opacity-30">
-            {query ? '🔍' : sourceFilter !== 'all' ? '📂' : '📚'}
+          <div className="flex justify-center mb-3 opacity-30">
+            {query ? <Search className="h-8 w-8" /> : sourceFilter !== 'all' ? <FolderOpen className="h-8 w-8" /> : <BookOpen className="h-8 w-8" />}
           </div>
           <p className="text-sm font-medium mb-1">
             {query
@@ -574,7 +603,7 @@ export default function App() {
                     </div>
                     <div
                       className="text-xs text-muted-foreground leading-relaxed line-clamp-2"
-                      dangerouslySetInnerHTML={{ __html: safeSnippet(entry.snippet) }}
+                      dangerouslySetInnerHTML={{ __html: safeSnippet(toPlainText(entry.snippet)) }}
                     />
                     {entry.tags && entry.tags.length > 0 && (
                       <div className="flex gap-1 mt-1.5 flex-wrap">
@@ -584,30 +613,34 @@ export default function App() {
                       </div>
                     )}
                   </div>
-                  <button
-                    onClick={(e) => { e.stopPropagation(); doToggleStar(entry.id); }}
-                    className={`shrink-0 mt-0.5 text-sm hover:scale-110 transition-transform ${entry.starred ? 'text-yellow-400' : 'text-muted-foreground/30'}`}
-                    title={entry.starred ? 'Unstar' : 'Star'}
-                  >
-                    ★
-                  </button>
-                  <button
-                    onClick={(e) => { e.stopPropagation(); doToggleLove(entry.id); }}
-                    className={`shrink-0 mt-0.5 text-sm hover:scale-110 transition-transform ${entry.loved ? 'text-rose-500' : 'text-muted-foreground/30'}`}
-                    title={entry.loved ? 'Remove love' : 'Love'}
-                  >
-                    {entry.loved ? '♥' : '♡'}
-                  </button>
-                  <button
-                    onClick={(e) => { e.stopPropagation(); openCollections(entry.id); }}
-                    className="shrink-0 mt-0.5 text-xs text-muted-foreground/25 hover:text-muted-foreground transition-colors"
-                    title="Add to collection"
-                  >
-                    📁
-                  </button>
-                  <span className="text-[10px] text-muted-foreground/50 whitespace-nowrap mt-1 tabular-nums">
-                    {timeAgo(entry.created_at)}
-                  </span>
+                  <div className="shrink-0 flex flex-col items-end gap-1">
+                    <div className="flex items-center gap-0.5">
+                      <button
+                        onClick={(e) => { e.stopPropagation(); doToggleStar(entry.id); }}
+                        className={`p-1 rounded-md transition-colors ${entry.starred ? 'text-yellow-400' : 'text-muted-foreground/40 hover:text-muted-foreground hover:bg-accent'}`}
+                        title={entry.starred ? 'Unstar' : 'Star'}
+                      >
+                        <Star className="h-3.5 w-3.5" fill={entry.starred ? 'currentColor' : 'none'} />
+                      </button>
+                      <button
+                        onClick={(e) => { e.stopPropagation(); doToggleLove(entry.id); }}
+                        className={`p-1 rounded-md transition-colors ${entry.loved ? 'text-rose-500' : 'text-muted-foreground/40 hover:text-muted-foreground hover:bg-accent'}`}
+                        title={entry.loved ? 'Remove love' : 'Love'}
+                      >
+                        <Heart className="h-3.5 w-3.5" fill={entry.loved ? 'currentColor' : 'none'} />
+                      </button>
+                      <button
+                        onClick={(e) => { e.stopPropagation(); openCollections(entry.id); }}
+                        className="p-1 rounded-md text-muted-foreground/40 hover:text-muted-foreground hover:bg-accent transition-colors"
+                        title="Add to collection"
+                      >
+                        <FolderPlus className="h-3.5 w-3.5" />
+                      </button>
+                    </div>
+                    <span className="text-[10px] text-muted-foreground/50 whitespace-nowrap tabular-nums">
+                      {timeAgo(entry.created_at)}
+                    </span>
+                  </div>
                 </CardContent>
               </Card>
             ))}
@@ -659,16 +692,17 @@ export default function App() {
               </DialogHeader>
               <div className="flex gap-2 px-6 pb-4 border-b">
                 <Button variant="ghost" size="sm"
-                  className={`text-xs h-7 px-2 ${detail.loved ? 'text-rose-500 hover:text-rose-500' : 'text-muted-foreground'}`}
+                  className={`text-xs h-7 px-2 gap-1.5 ${detail.loved ? 'text-rose-500 hover:text-rose-500' : 'text-muted-foreground'}`}
                   onClick={() => doToggleLove(detail.id)}
                   title={detail.loved ? 'Remove love' : 'Love'}>
-                  {detail.loved ? '♥ Loved' : '♡ Love'}
+                  <Heart className="h-3.5 w-3.5" fill={detail.loved ? 'currentColor' : 'none'} />
+                  {detail.loved ? 'Loved' : 'Love'}
                 </Button>
-                <Button variant="ghost" size="sm" className="text-xs h-7 px-2"
+                <Button variant="ghost" size="sm" className="text-xs h-7 px-2 gap-1.5"
                   onClick={() => { setEditing(true); setEditTitle(detail.title); setEditContent(detailContent || ''); }}>
-                  ✏️ Edit
+                  <Pencil className="h-3.5 w-3.5" /> Edit
                 </Button>
-                <Button variant="ghost" size="sm" className="text-xs h-7 px-2 text-red-500 hover:text-red-500"
+                <Button variant="ghost" size="sm" className="text-xs h-7 px-2 gap-1.5 text-red-500 hover:text-red-500"
                   onClick={async () => {
                     if (!confirm(`Delete "${detail.title}"?`)) return;
                     try {
@@ -678,7 +712,7 @@ export default function App() {
                       showToast('Deleted');
                     } catch { showToast('Error'); }
                   }}>
-                  🗑 Delete
+                  <Trash2 className="h-3.5 w-3.5" /> Delete
                 </Button>
               </div>
               <div className="flex-1 min-h-0 grid md:grid-cols-[minmax(0,1fr)_340px]">
@@ -806,10 +840,10 @@ export default function App() {
                             e.preventDefault(); e.stopPropagation();
                             setConnectFor(connectFor === r.id ? null : r.id);
                           }}
-                          className="text-muted-foreground/40 hover:text-primary transition-colors text-xs"
+                          className="p-1 rounded-md text-muted-foreground/40 hover:text-primary hover:bg-accent transition-colors"
                           title="Connect this entry to that one"
                         >
-                          🔗
+                          <Link2 className="h-3.5 w-3.5" />
                         </button>
                         {connectFor === r.id && (
                           <>
@@ -848,9 +882,9 @@ export default function App() {
                 </div>
               )}
               {connections.length === 0 && (!related || related.length === 0) && (
-                <p className="text-xs text-muted-foreground/60 leading-relaxed">
-                  Nothing linked yet. Open a related entry and use 🔗 to connect it —
-                  connections and related entries appear here.
+                <p className="flex gap-2 text-xs text-muted-foreground/60 leading-relaxed">
+                  <Link2 className="h-3.5 w-3.5 shrink-0 mt-0.5" />
+                  <span>Nothing linked yet. Open a related entry and connect it — connections and related entries appear here.</span>
                 </p>
               )}
               </aside>

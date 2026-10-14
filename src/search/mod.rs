@@ -75,7 +75,7 @@ impl Store {
         let conn = self.conn();
         let mut stmt = conn.prepare(
             "SELECT id, title, source_url, source_type, created_at, starred, coalesce(tags, '[]') as tags,
-                    substr(content, 1, 200) AS snippet, loved
+                    substr(content, 1, 1000) AS snippet, loved
              FROM entries
              ORDER BY created_at DESC
              LIMIT ?"
@@ -116,7 +116,7 @@ impl Store {
         let to = to.unwrap_or("2099-12-31");
         let mut stmt = conn.prepare(
             "SELECT id, title, source_url, source_type, created_at, starred, tags,
-                    substr(content, 1, 200) AS snippet, loved
+                    substr(content, 1, 1000) AS snippet, loved
              FROM entries
              WHERE created_at >= ?1 AND created_at <= ?2
              ORDER BY created_at DESC
@@ -192,7 +192,7 @@ impl Store {
         let conn = self.conn();
         let mut stmt = conn.prepare(
             "SELECT id, title, source_url, source_type, created_at, starred, coalesce(tags, '[]') as tags,
-                    substr(content, 1, 200) AS snippet, loved
+                    substr(content, 1, 1000) AS snippet, loved
              FROM entries WHERE id = ?"
         )?;
 
