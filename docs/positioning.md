@@ -1,7 +1,8 @@
 # Pliny — positioning
 
-The canonical statement of what Pliny is and who it is for. When another
-document disagrees with this one, this one wins.
+The canonical statement of what Pliny is and who it is for. **Scoped to the
+product**: this file wins on what Pliny is for and who it is for. `SPEC.md` wins
+on the engine — its invariants and design decisions.
 
 ## In one line
 
