@@ -6,7 +6,7 @@ import { Skeleton } from '@/components/ui/skeleton';
 import { ContentBody } from '@/components/ContentBody';
 import {
   Search, Plus, Sun, Moon, X, ExternalLink, Cloud,
-  Star, Heart, FolderPlus, FolderOpen, BookOpen, Pencil, Trash2, Link2, ChevronLeft, ChevronRight,
+  Star, FolderPlus, FolderOpen, BookOpen, Pencil, Trash2, Link2, ChevronLeft, ChevronRight,
 } from 'lucide-react';
 
 interface Entry {
@@ -18,7 +18,6 @@ interface Entry {
   snippet: string;
   tags?: string[];
   starred: boolean;
-  loved?: boolean;
   author?: string;
   derived_from?: string[];
   confidence?: number;
@@ -37,7 +36,7 @@ interface Stats { total_entries: number; }
 
 const API = '';
 const PER_PAGE = 24;
-const SOURCE_TYPES = ['all', 'web', 'x', 'youtube', 'github', 'reddit', 'note', 'starred', 'loved'] as const;
+const SOURCE_TYPES = ['all', 'web', 'x', 'youtube', 'github', 'reddit', 'note', 'starred'] as const;
 type SourceFilter = (typeof SOURCE_TYPES)[number];
 type Theme = 'dark' | 'light';
 
@@ -138,6 +137,8 @@ export default function App() {
   const [syncPassword, setSyncPassword] = useState('');
   const [syncing, setSyncing] = useState(false);
   const [toast, setToast] = useState<string | null>(null);
+  // Index of the roving selection in the result list (↑/↓ + Enter).
+  const [selected, setSelected] = useState(0);
   const [theme, setTheme] = useState<Theme>(() => {
     if (typeof window === 'undefined') return 'dark';
     return window.matchMedia('(prefers-color-scheme: light)').matches ? 'light' : 'dark';
@@ -251,18 +252,6 @@ export default function App() {
       }
     } catch { /* */ }
   };
-
-  const doToggleLove = async (id: string) => {
-    try {
-      const r = await fetch(`${API}/api/entry/${id}/love`, { method: 'POST' });
-      if (r.ok) {
-        const d = await r.json();
-        setEntries(prev => prev.map(e => e.id === id ? { ...e, loved: d.loved } : e));
-        if (detail?.id === id) setDetail(prev => prev ? { ...prev, loved: d.loved } : prev);
-      }
-    } catch { /* */ }
-  };
-
 
   const doCapture = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -402,15 +391,13 @@ export default function App() {
     } catch { /* */ }
   };
 
-  // 'starred' and 'loved' are flags, not source types. Filtering them by
-  // source_type matched nothing, which left the starred chip dead.
+  // 'starred' is a FLAG, not a source type. Filtering it by source_type matched
+  // nothing, which left this chip dead until it filtered on the flag.
   const filtered = sourceFilter === 'all'
     ? entries
     : sourceFilter === 'starred'
       ? entries.filter(e => e.starred)
-      : sourceFilter === 'loved'
-        ? entries.filter(e => e.loved)
-        : entries.filter(e => e.source_type === sourceFilter);
+      : entries.filter(e => e.source_type === sourceFilter);
 
   // The sidebar only earns its column when it has something to show — an empty
   // 280px strip next to the prose is the worst of both widths.
@@ -428,6 +415,34 @@ export default function App() {
     window.addEventListener('keydown', h);
     return () => window.removeEventListener('keydown', h);
   }, []);
+
+  // Reset the roving selection whenever the result set changes.
+  useEffect(() => { setSelected(0); }, [query, sourceFilter, month, page]);
+
+  // Roving selection: ↑/↓ move it, Enter opens. Ignored while typing in a field.
+  useEffect(() => {
+    const h = (e: KeyboardEvent) => {
+      const tag = (e.target as HTMLElement | null)?.tagName;
+      if (tag === 'INPUT' || tag === 'TEXTAREA') return;
+      if (detail || filtered.length === 0) return;
+      if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
+        e.preventDefault();
+        const next = e.key === 'ArrowDown'
+          ? Math.min(filtered.length - 1, selected + 1)
+          : Math.max(0, selected - 1);
+        setSelected(next);
+        requestAnimationFrame(() => {
+          document.querySelector(`[data-row="${next}"]`)?.scrollIntoView({ block: 'nearest' });
+        });
+      } else if (e.key === 'Enter') {
+        e.preventDefault();
+        const entry = filtered[selected];
+        if (entry) openDetail(entry);
+      }
+    };
+    window.addEventListener('keydown', h);
+    return () => window.removeEventListener('keydown', h);
+  }, [filtered, selected, detail]);
 
   return (
     <div className="max-w-[860px] mx-auto px-6 py-5 pb-24">
@@ -547,8 +562,7 @@ export default function App() {
             }`}
           >
             {t === 'all' ? 'All'
-              : t === 'starred' ? <><Star className="h-3 w-3" />starred</>
-              : t === 'loved' ? <><Heart className="h-3 w-3" />loved</>
+              : t === 'starred' ? <><Star className="h-3 w-3" />favorites</>
               : SRC_LABELS[t] || t}
           </button>
         ))}
@@ -584,11 +598,12 @@ export default function App() {
       ) : (
         <>
           <div className="flex flex-col -mx-2.5">
-            {filtered.map(entry => (
+            {filtered.map((entry, i) => (
               <div
                 key={entry.id}
-                onClick={() => openDetail(entry)}
-                className="grid grid-cols-[3.5rem_minmax(0,1fr)_auto] gap-3 items-start px-2.5 py-2.5 rounded-md cursor-pointer transition-colors hover:bg-accent animate-fade-in"
+                data-row={i}
+                onClick={() => { setSelected(i); openDetail(entry); }}
+                className={`grid grid-cols-[3.5rem_minmax(0,1fr)_auto] gap-3 items-start px-2.5 py-2.5 rounded-md cursor-pointer transition-colors animate-fade-in ${i === selected ? 'bg-accent' : 'hover:bg-accent'}`}
               >
                 <span className="mt-0.5 inline-flex items-center justify-center h-[18px] px-1.5 rounded border text-[10px] font-medium text-muted-foreground select-none">
                   {SRC_LABELS[entry.source_type] || entry.source_type}
@@ -612,14 +627,8 @@ export default function App() {
                     <button
                       onClick={(e) => { e.stopPropagation(); doToggleStar(entry.id); }}
                       className={`p-1 rounded transition-colors ${entry.starred ? 'text-yellow-400' : 'text-muted-foreground/40 hover:text-foreground hover:bg-accent'}`}
-                      title={entry.starred ? 'Unstar' : 'Star'}>
+                      title={entry.starred ? 'Remove from favorites' : 'Add to favorites'}>
                       <Star className="h-3.5 w-3.5" fill={entry.starred ? 'currentColor' : 'none'} />
-                    </button>
-                    <button
-                      onClick={(e) => { e.stopPropagation(); doToggleLove(entry.id); }}
-                      className={`p-1 rounded transition-colors ${entry.loved ? 'text-rose-500' : 'text-muted-foreground/40 hover:text-foreground hover:bg-accent'}`}
-                      title={entry.loved ? 'Remove love' : 'Love'}>
-                      <Heart className="h-3.5 w-3.5" fill={entry.loved ? 'currentColor' : 'none'} />
                     </button>
                     <button
                       onClick={(e) => { e.stopPropagation(); openCollections(entry.id); }}
@@ -671,11 +680,11 @@ export default function App() {
                 </DialogTitle>
                 <div className="flex items-center gap-0.5 shrink-0">
                   <button
-                    onClick={() => doToggleLove(detail.id)}
-                    className={`inline-flex items-center gap-1.5 h-7 px-2 rounded-md text-xs transition-colors ${detail.loved ? 'text-rose-500' : 'text-muted-foreground hover:text-foreground hover:bg-accent'}`}
-                    title={detail.loved ? 'Remove love' : 'Love'}>
-                    <Heart className="h-3.5 w-3.5" fill={detail.loved ? 'currentColor' : 'none'} />
-                    {detail.loved ? 'Loved' : 'Love'}
+                    onClick={() => doToggleStar(detail.id)}
+                    className={`inline-flex items-center gap-1.5 h-7 px-2 rounded-md text-xs transition-colors ${detail.starred ? 'text-yellow-400' : 'text-muted-foreground hover:text-foreground hover:bg-accent'}`}
+                    title={detail.starred ? 'Remove from favorites' : 'Add to favorites'}>
+                    <Star className="h-3.5 w-3.5" fill={detail.starred ? 'currentColor' : 'none'} />
+                    {detail.starred ? 'Favorited' : 'Favorite'}
                   </button>
                   <button
                     onClick={() => { setEditing(true); setEditTitle(detail.title); setEditContent(detailContent || ''); }}
@@ -873,7 +882,7 @@ export default function App() {
       <Dialog open={colOpen} onOpenChange={setColOpen}>
         <DialogContent className="max-w-md">
           <DialogHeader>
-            <DialogTitle className="pr-6">Add to collection</DialogTitle>
+            <DialogTitle className="pr-6 text-[15px] font-medium">Add to collection</DialogTitle>
           </DialogHeader>
           <form
             className="flex gap-2"
@@ -910,7 +919,7 @@ export default function App() {
       <Dialog open={syncOpen} onOpenChange={(open) => { if (!open) setSyncOpen(false); }}>
         <DialogContent className="max-w-sm">
           <DialogHeader>
-            <DialogTitle>Backup &amp; sync</DialogTitle>
+            <DialogTitle className="text-[15px] font-medium">Backup &amp; sync</DialogTitle>
           </DialogHeader>
           <div className="space-y-3">
             {!syncConfigured ? (

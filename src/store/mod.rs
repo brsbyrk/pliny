@@ -148,37 +148,6 @@ impl Store {
         .map_err(Into::into)
     }
 
-    /// Toggle loved status. Returns new state (true = loved).
-    pub fn toggle_love(&self, id: &str) -> Result<bool> {
-        let conn = self.conn();
-        conn.execute(
-            "UPDATE entries SET loved = CASE WHEN loved = 1 THEN 0 ELSE 1 END
-             WHERE id = ?1",
-            rusqlite::params![id],
-        )?;
-        conn.query_row(
-            "SELECT loved FROM entries WHERE id = ?1",
-            rusqlite::params![id],
-            |r| r.get(0),
-        )
-        .map(|s: i32| s == 1)
-        .map_err(Into::into)
-    }
-
-    /// Whether the entry with `id` is loved. An unknown id is `false`, not an error.
-    pub fn is_loved(&self, id: &str) -> Result<bool> {
-        let conn = self.conn();
-        match conn.query_row(
-            "SELECT loved FROM entries WHERE id = ?1",
-            rusqlite::params![id],
-            |r| r.get::<_, i32>(0),
-        ) {
-            Ok(v) => Ok(v == 1),
-            Err(rusqlite::Error::QueryReturnedNoRows) => Ok(false),
-            Err(e) => Err(e.into()),
-        }
-    }
-
     /// Store an embedding vector for an entry (384 f32 values as blob).
     pub fn insert_with_embedding(
         &self,
@@ -394,7 +363,7 @@ impl Store {
     pub fn on_this_day(&self) -> Result<Vec<crate::search::SearchResult>> {
         let conn = self.conn();
         let mut stmt = conn.prepare(
-            "SELECT id, title, source_url, source_type, created_at, starred, coalesce(tags, '[]'), substr(content, 1, 1000), loved
+            "SELECT id, title, source_url, source_type, created_at, starred, coalesce(tags, '[]'), substr(content, 1, 1000)
              FROM entries WHERE strftime('%m-%d', created_at) = strftime('%m-%d', 'now')
              ORDER BY created_at DESC LIMIT 20"
         )?;
@@ -407,7 +376,6 @@ impl Store {
                 source_type: row.get(3)?,
                 created_at: row.get(4)?,
                 starred: row.get::<_, i32>(5)? != 0,
-                loved: row.get::<_, i32>(8)? != 0,
                 snippet: row.get(7)?,
                 tags: serde_json::from_str(&tags_str).unwrap_or_default(),
             })
@@ -453,7 +421,7 @@ impl Store {
         let conn = self.conn();
         let mut stmt = conn.prepare(
             "SELECT id, title, source_url, source_type, created_at, starred,
-                    coalesce(tags, '[]'), substr(content, 1, 1000), loved
+                    coalesce(tags, '[]'), substr(content, 1, 1000)
              FROM entries ORDER BY created_at DESC LIMIT ?1",
         )?;
         let rows = stmt.query_map(rusqlite::params![limit], |row| {
@@ -465,7 +433,6 @@ impl Store {
                 source_type: row.get(3)?,
                 created_at: row.get(4)?,
                 starred: row.get::<_, i32>(5)? != 0,
-                loved: row.get::<_, i32>(8)? != 0,
                 snippet: row.get(7)?,
                 tags: serde_json::from_str(&tags_str).unwrap_or_default(),
             })
@@ -478,7 +445,7 @@ impl Store {
         let conn = self.conn();
         let mut stmt = conn.prepare(
             "SELECT id, title, source_url, source_type, created_at, starred,
-                    coalesce(tags, '[]'), substr(content, 1, 1000), loved
+                    coalesce(tags, '[]'), substr(content, 1, 1000)
              FROM entries WHERE starred = 1 ORDER BY created_at DESC",
         )?;
         let rows = stmt.query_map([], |row| {
@@ -490,7 +457,6 @@ impl Store {
                 source_type: row.get(3)?,
                 created_at: row.get(4)?,
                 starred: row.get::<_, i32>(5)? != 0,
-                loved: row.get::<_, i32>(8)? != 0,
                 snippet: row.get(7)?,
                 tags: serde_json::from_str(&tags_str).unwrap_or_default(),
             })
@@ -507,7 +473,7 @@ impl Store {
         let conn = self.conn();
         let mut stmt = conn.prepare(
             "SELECT e.id, e.title, e.source_url, e.source_type, e.created_at, e.starred,
-                    coalesce(e.tags, '[]'), substr(e.content, 1, 1000), e.loved
+                    coalesce(e.tags, '[]'), substr(e.content, 1, 1000)
              FROM entries e
              JOIN collection_entries ce ON e.id = ce.entry_id
              WHERE ce.collection_id = ?1
@@ -522,7 +488,6 @@ impl Store {
                 source_type: row.get(3)?,
                 created_at: row.get(4)?,
                 starred: row.get::<_, i32>(5)? != 0,
-                loved: row.get::<_, i32>(8)? != 0,
                 snippet: row.get(7)?,
                 tags: serde_json::from_str(&tags_str).unwrap_or_default(),
             })
@@ -655,58 +620,36 @@ mod tests {
         )
     }
 
+    /// A database written while `loved` existed must still open, and the column
+    /// (with its index) must be migrated away — `loved` was merged into `starred`.
     #[test]
-    fn toggle_love_roundtrips() {
+    fn migration_drops_the_legacy_loved_column() {
         let store = Store::open_in_memory().unwrap();
-        store.insert(&entry("loved-1")).unwrap();
-        assert!(!store.is_loved("loved-1").unwrap());
-        assert!(store.toggle_love("loved-1").unwrap());
-        assert!(store.is_loved("loved-1").unwrap());
-        assert!(!store.toggle_love("loved-1").unwrap());
-        assert!(!store.is_loved("loved-1").unwrap());
-        // An unknown id reads as not-loved rather than erroring.
-        assert!(!store.is_loved("no-such-id").unwrap());
-    }
-
-    /// A database from before `loved` existed must still open. The column is
-    /// added by the migration and its index is created AFTER that ALTER — an
-    /// index placed in SCHEMA_SQL runs first and fails with "no such column",
-    /// taking the whole open down with it.
-    #[test]
-    fn migration_adds_loved_to_a_predating_database() {
-        let store = Store::open_in_memory().unwrap();
-        {
-            let conn = store.conn();
-            conn.execute("DROP INDEX IF EXISTS idx_entries_loved", [])
-                .unwrap();
-            conn.execute("ALTER TABLE entries DROP COLUMN loved", [])
-                .unwrap();
-            let cols: Vec<String> = conn
-                .prepare("PRAGMA table_info(entries)")
-                .unwrap()
-                .query_map([], |r| r.get(1))
-                .unwrap()
-                .filter_map(|r| r.ok())
-                .collect();
-            assert!(
-                !cols.iter().any(|c| c == "loved"),
-                "precondition: the column is gone"
-            );
-            // Re-applying the schema must migrate the old database in place,
-            // and must not fail on the index over the not-yet-added column.
-            crate::store::schema::apply(&conn).unwrap();
-        }
-
-        assert!(!store.is_loved("anything").unwrap());
         let conn = store.conn();
-        let idx: i64 = conn
-            .query_row(
-                "SELECT COUNT(*) FROM sqlite_master WHERE type='index' AND name='idx_entries_loved'",
-                [],
-                |r| r.get(0),
-            )
-            .unwrap();
-        assert_eq!(idx, 1, "the loved index is restored by the migration");
+        conn.execute(
+            "ALTER TABLE entries ADD COLUMN loved INTEGER NOT NULL DEFAULT 0",
+            [],
+        )
+        .unwrap();
+        conn.execute(
+            "CREATE INDEX IF NOT EXISTS idx_entries_loved ON entries(loved) WHERE loved = 1",
+            [],
+        )
+        .unwrap();
+        // Re-applying the schema migrates it away and must not fail.
+        crate::store::schema::apply(&conn).unwrap();
+
+        let cols: Vec<String> = conn
+            .prepare("PRAGMA table_info(entries)")
+            .unwrap()
+            .query_map([], |r| r.get(1))
+            .unwrap()
+            .filter_map(|r| r.ok())
+            .collect();
+        assert!(
+            !cols.iter().any(|c| c == "loved"),
+            "the loved column is dropped"
+        );
     }
 
     /// The vector search must rank by cosine similarity. Embeddings are

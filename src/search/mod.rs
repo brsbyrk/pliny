@@ -27,10 +27,8 @@ pub struct SearchResult {
     pub snippet: String,
     /// Entry tags; empty when none.
     pub tags: Vec<String>,
-    /// Whether the entry is starred.
+    /// Whether the entry is starred — the single "favourite" flag.
     pub starred: bool,
-    /// Whether the entry is loved — a personal favourite, separate from starred.
-    pub loved: bool,
 }
 
 impl Store {
@@ -39,7 +37,7 @@ impl Store {
         let conn = self.conn();
         let mut stmt = conn.prepare(
             "SELECT e.id, e.title, e.source_url, e.source_type, e.created_at, e.starred, e.tags,
-                    snippet(entries_fts, 0, '<mark>', '</mark>', '…', 40) AS snippet, e.loved
+                    snippet(entries_fts, 0, '<mark>', '</mark>', '…', 40) AS snippet
              FROM entries_fts
              JOIN entries e ON e.rowid = entries_fts.rowid
              WHERE entries_fts MATCH ?
@@ -57,7 +55,6 @@ impl Store {
                 source_type: row.get(3)?,
                 created_at: row.get(4)?,
                 starred: row.get::<_, i32>(5)? != 0,
-                loved: row.get::<_, i32>(8)? != 0,
                 snippet: row.get(7)?,
                 tags,
             })
@@ -75,7 +72,7 @@ impl Store {
         let conn = self.conn();
         let mut stmt = conn.prepare(
             "SELECT id, title, source_url, source_type, created_at, starred, coalesce(tags, '[]') as tags,
-                    substr(content, 1, 1000) AS snippet, loved
+                    substr(content, 1, 1000) AS snippet
              FROM entries
              ORDER BY created_at DESC
              LIMIT ?"
@@ -91,7 +88,6 @@ impl Store {
                 source_type: row.get(3)?,
                 created_at: row.get(4)?,
                 starred: row.get::<_, i32>(5)? != 0,
-                loved: row.get::<_, i32>(8)? != 0,
                 snippet: row.get(7)?,
                 tags,
             })
@@ -116,7 +112,7 @@ impl Store {
         let to = to.unwrap_or("2099-12-31");
         let mut stmt = conn.prepare(
             "SELECT id, title, source_url, source_type, created_at, starred, tags,
-                    substr(content, 1, 1000) AS snippet, loved
+                    substr(content, 1, 1000) AS snippet
              FROM entries
              WHERE created_at >= ?1 AND created_at <= ?2
              ORDER BY created_at DESC
@@ -132,7 +128,6 @@ impl Store {
                 source_type: row.get(3)?,
                 created_at: row.get(4)?,
                 starred: row.get::<_, i32>(5)? != 0,
-                loved: row.get::<_, i32>(8)? != 0,
                 snippet: row.get(7)?,
                 tags,
             })
@@ -192,7 +187,7 @@ impl Store {
         let conn = self.conn();
         let mut stmt = conn.prepare(
             "SELECT id, title, source_url, source_type, created_at, starred, coalesce(tags, '[]') as tags,
-                    substr(content, 1, 1000) AS snippet, loved
+                    substr(content, 1, 1000) AS snippet
              FROM entries WHERE id = ?"
         )?;
 
@@ -206,7 +201,6 @@ impl Store {
                 source_type: row.get(3)?,
                 created_at: row.get(4)?,
                 starred: row.get::<_, i32>(5)? != 0,
-                loved: row.get::<_, i32>(8)? != 0,
                 snippet: row.get(7)?,
                 tags,
             })

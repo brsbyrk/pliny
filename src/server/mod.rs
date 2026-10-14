@@ -39,7 +39,6 @@ pub fn router(state: Arc<AppState>) -> Router {
         .route("/api/entries", get(search))
         .route("/api/entry/:id", get(get_entry).delete(delete_entry).patch(update_entry))
         .route("/api/entry/:id/star", post(toggle_star))
-        .route("/api/entry/:id/love", post(toggle_love))
         .route("/api/entry/:id/related", get(related_entries))
         .route("/api/entry/:id/connections", get(list_connections))
         .route("/api/connections", post(create_connection))
@@ -138,9 +137,6 @@ struct SearchQuery {
     #[serde(default)]
     /// When true, return only starred entries.
     starred: Option<bool>,
-    #[serde(default)]
-    /// When true, return only loved entries.
-    loved: Option<bool>,
 }
 
 /// Page size used when the client omits `limit` (24 entries).
@@ -176,7 +172,6 @@ async fn search(
         let entries: Vec<_> = results
             .into_iter()
             .filter(|e| !params.starred.unwrap_or(false) || e.starred)
-            .filter(|e| !params.loved.unwrap_or(false) || e.loved)
             .collect();
         return Ok(Json(serde_json::json!({
             "entries": entries,
@@ -412,18 +407,6 @@ async fn toggle_star(
         .toggle_star(&id)
         .map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)?;
     Ok(Json(serde_json::json!({"starred": starred})))
-}
-
-/// Flip the loved flag on the entry with the given id; reports the new value.
-async fn toggle_love(
-    State(state): State<Arc<AppState>>,
-    axum::extract::Path(id): axum::extract::Path<String>,
-) -> Result<Json<serde_json::Value>, StatusCode> {
-    let loved = state
-        .store
-        .toggle_love(&id)
-        .map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)?;
-    Ok(Json(serde_json::json!({"loved": loved})))
 }
 
 /// List every typed connection touching the entry with the given id, as
