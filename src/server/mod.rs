@@ -40,8 +40,6 @@ pub fn router(state: Arc<AppState>) -> Router {
         .route("/api/entry/:id", get(get_entry).delete(delete_entry).patch(update_entry))
         .route("/api/entry/:id/star", post(toggle_star))
         .route("/api/entry/:id/related", get(related_entries))
-        .route("/api/entry/:id/connections", get(list_connections))
-        .route("/api/connections", post(create_connection))
         .route("/api/ingest/add-url", post(ingest))
         .route("/api/notes", post(create_note))
         .route("/api/stats", get(stats))
@@ -330,8 +328,6 @@ async fn create_note(
         tags: Vec::new(),
         created_at: chrono::Utc::now(),
         author: crate::core::Author::Human,
-        derived_from: Vec::new(),
-        confidence: 1.0,
     };
 
     crate::store::store_entry(&state.store, state.embedder.as_deref(), &entry)
@@ -363,8 +359,6 @@ async fn get_entry(
             "tags": e.tags,
             "created_at": e.created_at.to_rfc3339(),
             "author": e.author.as_str(),
-            "derived_from": e.derived_from,
-            "confidence": e.confidence,
         }))),
         None => Ok(Json(serde_json::json!({"error": "not_found"}))),
     }
@@ -427,69 +421,6 @@ async fn toggle_star(
         .toggle_star(&id)
         .map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)?;
     Ok(Json(serde_json::json!({"starred": starred})))
-}
-
-/// List every typed connection touching the entry with the given id, as
-/// objects carrying from/to ids, kind, author, note and confidence.
-async fn list_connections(
-    State(state): State<Arc<AppState>>,
-    axum::extract::Path(id): axum::extract::Path<String>,
-) -> Result<Json<serde_json::Value>, StatusCode> {
-    let conns = state
-        .store
-        .list_connections(&id)
-        .map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)?;
-    let items: Vec<_> = conns
-        .into_iter()
-        .map(|c| {
-            serde_json::json!({
-                "from": c.from.to_string(),
-                "to": c.to.to_string(),
-                "kind": c.kind.as_str(),
-                "author": c.author.as_str(),
-                "note": c.note,
-                "confidence": c.confidence,
-            })
-        })
-        .collect();
-    Ok(Json(serde_json::json!({"connections": items})))
-}
-
-#[derive(Deserialize)]
-/// Request body for `POST /api/connections`.
-struct ConnectionBody {
-    /// Source entry id.
-    from: String,
-    /// Target entry id.
-    to: String,
-    /// Connection kind in wire form; 400 when it is not recognised.
-    kind: String,
-    #[serde(default)]
-    /// Free-text explanation of the link; empty when omitted.
-    note: String,
-}
-
-/// Create a typed connection between two entries. 400 when `kind` is not a
-/// recognised connection kind, 500 when the store write fails.
-async fn create_connection(
-    State(state): State<Arc<AppState>>,
-    Json(body): Json<ConnectionBody>,
-) -> Result<Json<serde_json::Value>, StatusCode> {
-    let kind = crate::core::ConnectionKind::from_wire(&body.kind).ok_or(StatusCode::BAD_REQUEST)?;
-    let conn = crate::core::Connection {
-        from: crate::core::EntryId(body.from),
-        to: crate::core::EntryId(body.to),
-        kind,
-        author: crate::core::Author::Human,
-        note: body.note,
-        confidence: 1.0,
-        created_at: chrono::Utc::now(),
-    };
-    state
-        .store
-        .add_connection(&conn)
-        .map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)?;
-    Ok(Json(serde_json::json!({"created": true})))
 }
 
 /// Return one randomly chosen entry as a summary, or 404 when the base is empty.
@@ -685,7 +616,14 @@ async fn serve_index() -> impl IntoResponse {
 }
 
 /// SPA fallback: serve the asset at the request path, defaulting to index.html.
-async fn serve_frontend(req: axum::http::Request<axum::body::Body>) -> impl IntoResponse {
+async fn serve_frontend(req: axum::http::Request<axum::body::Body>) -> Response {
+    // An unmatched /api/ path is a WRONG ENDPOINT, not a client-side route.
+    // Without this the SPA fallback answered every typo and every deleted
+    // endpoint with 200 text/html, so a caller could not tell a bad request
+    // from a good one — deleting /api/connections silently left it "working".
+    if req.uri().path().starts_with("/api/") {
+        return (StatusCode::NOT_FOUND, "no such API endpoint").into_response();
+    }
     serve_asset(req.uri().path())
 }
 

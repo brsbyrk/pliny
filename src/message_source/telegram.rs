@@ -182,8 +182,6 @@ impl TelegramBot {
                     tags: vec!["telegram".into()],
                     created_at: chrono::Utc::now(),
                     author: crate::core::Author::Human,
-                    derived_from: Vec::new(),
-                    confidence: 1.0,
                 };
                 let inserted = self.insert(&entry);
                 if inserted {

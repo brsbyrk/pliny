@@ -55,6 +55,10 @@ enum Command {
     },
     /// Show knowledge base statistics
     Stats,
+    /// Print one random entry
+    Random,
+    /// Print entries from this day in earlier years
+    OnThisDay,
     /// Export entries as markdown
     Export {
         /// Only starred entries
@@ -66,6 +70,20 @@ enum Command {
         /// Output file (prints to stdout if omitted)
         #[arg(short, long)]
         output: Option<String>,
+    },
+    /// List, create and manage collections
+    Collections {
+        /// Action to run (default: list)
+        #[command(subcommand)]
+        action: Option<CollectionAction>,
+    },
+    /// Star entries as favourites, or remove the star with --off
+    Star {
+        /// Entry ids
+        ids: Vec<String>,
+        /// Remove the star instead of adding it
+        #[arg(long)]
+        off: bool,
     },
     /// Start the MCP server (stdio) for AI agents
     Mcp,
@@ -94,6 +112,37 @@ enum Command {
         /// Encryption password
         #[arg(short, long, env = "PLINY_SYNC_PASSWORD")]
         password: String,
+    },
+}
+
+/// Actions on collections. `pliny collections` with no action lists them.
+#[derive(Subcommand)]
+enum CollectionAction {
+    /// List every collection with its size
+    List,
+    /// Create a collection
+    New {
+        /// Collection name
+        name: String,
+    },
+    /// Add entries to a collection
+    Add {
+        /// Collection name
+        name: String,
+        /// Entry ids
+        ids: Vec<String>,
+    },
+    /// Remove entries from a collection
+    Remove {
+        /// Collection name
+        name: String,
+        /// Entry ids
+        ids: Vec<String>,
+    },
+    /// Delete a collection (its entries stay in the library)
+    Delete {
+        /// Collection name
+        name: String,
     },
 }
 
@@ -145,6 +194,14 @@ async fn main() -> anyhow::Result<()> {
             let config = pliny::config::Config::from_env();
             commands::stats(&config).await?;
         }
+        Command::Random => {
+            let config = pliny::config::Config::from_env();
+            commands::random(&config)?;
+        }
+        Command::OnThisDay => {
+            let config = pliny::config::Config::from_env();
+            commands::on_this_day(&config)?;
+        }
         Command::Export {
             starred,
             collection,
@@ -153,6 +210,24 @@ async fn main() -> anyhow::Result<()> {
             let config = pliny::config::Config::from_env();
             commands::export_entries(&config, starred, collection.as_deref(), output.as_deref())
                 .await?;
+        }
+        Command::Collections { action } => {
+            let config = pliny::config::Config::from_env();
+            match action.unwrap_or(CollectionAction::List) {
+                CollectionAction::List => commands::collections_list(&config)?,
+                CollectionAction::New { name } => commands::collections_new(&config, &name)?,
+                CollectionAction::Add { name, ids } => {
+                    commands::collections_add(&config, &name, &ids)?
+                }
+                CollectionAction::Remove { name, ids } => {
+                    commands::collections_remove(&config, &name, &ids)?
+                }
+                CollectionAction::Delete { name } => commands::collections_delete(&config, &name)?,
+            }
+        }
+        Command::Star { ids, off } => {
+            let config = pliny::config::Config::from_env();
+            commands::star(&config, &ids, off)?;
         }
         Command::Mcp => {
             let config = pliny::config::Config::from_env();

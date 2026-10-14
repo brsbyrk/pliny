@@ -101,7 +101,9 @@ Settings → SSH and GPG keys. Until then, push from the Mac and `git pull` here
 ## Exposing Pliny to an agent over MCP
 
 `pliny mcp` speaks JSON-RPC over stdio and exposes seven tools: `search`,
-`ingest`, `note`, `get_entry`, `connect`, `list_connections`, `synthesize`.
+`search`, `ingest`, `note`, `get_entry`, `list_collections`,
+`list_collection_entries`, `create_collection`, `add_to_collection`,
+`remove_from_collection`, `delete_collection`, `star`.
 
 The knowledge base lives on the server, so the MCP server has to run there.
 Wiring it from another machine is a stdio bridge over SSH:

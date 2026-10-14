@@ -1,57 +1,74 @@
 # Pliny
 
-**A knowledge base that keeps its receipts — so an AI agent can read and write there safely.**
+**A local-first knowledge base that an AI agent can read and write safely.**
 
-Send Pliny a URL and it extracts, stores, and indexes the content — articles, tweets, GitHub repos, YouTube videos, Reddit threads, RSS feeds — alongside your own notes. Then it records *who asserted each thing, and what it was built on*.
+Send Pliny a URL and it extracts, stores, and indexes the content — articles,
+tweets, GitHub repos, YouTube videos, Reddit threads, RSS feeds — alongside your
+own notes. Every entry records **who put it there, where it came from, and
+when**.
 
 Single Rust binary. Local-first. No external dependencies.
 
-> **Not a bookmark manager.** That market is served well and for free. Pliny keeps
-> provenance, which is a different job. See [docs/positioning.md](docs/positioning.md).
+> **Not a bookmark manager.** That market is served well and for free. Pliny is
+> built to be written into by an agent as well as by you. See
+> [docs/positioning.md](docs/positioning.md).
 
 ## The problem
 
-Knowledge tools were built for a human who reads and searches. They were not built for a case that is now common: **an AI agent writes into your knowledge base**.
+Knowledge tools assume a human who reads and searches. They were not built for a
+case that is now common: **an AI agent writes into your knowledge base**.
 
-When an agent writes, you cannot answer basic questions. What did it derive this from? Is this your thought or a model's guess? Does it contradict what you saved last month?
+Once an agent writes, you cannot answer basic questions. Did I save this or did
+the agent? Where did it come from? When?
 
 Most tools answer: *we don't know — it is just text in the pile.*
 
-## What makes Pliny different
-
-Every entry carries provenance:
+## What each entry records
 
 | Field | Meaning |
 |---|---|
-| `author` | who asserted it — `human` or `ai` |
-| `derived_from` | what it was built on |
-| `confidence` | how sure the author was |
-| connections | typed links — `supports`, `contradicts`, `references`, `derived-from` |
+| `author` | who wrote it into the base — `human`, or `agent:<name>` for anything an agent saved |
+| `source_url` | where it came from; empty for your own notes |
+| `created_at` | when it was captured |
+| `tags` | your tags and automatically derived ones |
+| collection | which collection it belongs to, if any |
 
-Agents read and write the base through **MCP**:
+`author` is not decoration in practice: writes through MCP are recorded as
+`agent:mcp`, so the dashboard can show **Agent · mcp** rather than claiming you
+typed it.
+
+## Four ways in
+
+All four reach the same base.
 
 ```bash
-pliny mcp      # stdio MCP server: search, ingest, note, connect, list_connections, synthesize
+pliny ingest <url>            # CLI
+pliny mcp                     # MCP server (stdio) for AI agents
+pliny serve                   # HTTP API + dashboard
 ```
 
-Synthesis is left to the agent. Pliny is the substrate that remembers where things came from — not a chat interface.
+**MCP tools** (11): `search`, `ingest`, `note`, `get_entry`, `list_collections`,
+`list_collection_entries`, `create_collection`, `add_to_collection`,
+`remove_from_collection`, `delete_collection`, `star`.
 
-The moat is that provenance **accumulates**. A competitor can add an MCP server in a week. They cannot retroactively give already-stored entries provenance that was never recorded.
+**CLI**: everything the dashboard can do — including the organising:
+`collections`, `star`, `random`, `on-this-day`. Made to be scripted and run
+headless.
 
 ## What it does today
 
 - **Extraction** — Web (readability), X/Twitter (threads), GitHub (README), YouTube (captions), Reddit (comments)
-- **Notes** — plain text, alongside URLs, same search
+- **Notes** — plain text, alongside URLs, in the same search
 - **Hybrid search** — FTS5 full-text + 384-dim ONNX embeddings, fused with RRF
-- **Provenance** — author, `derived_from`, confidence, typed connections
+- **Collections** — group entries; available in the CLI, MCP, HTTP API and dashboard
+- **Authorship** — every entry says whether a human or an agent put it there
 - **MCP server** — AI agents read and write via stdio
 - **Dashboard** — React + shadcn/ui, embedded in the binary, light/dark
 - **Browser extension** — Chrome, Edge, Brave, Firefox
 - **RSS monitor** — poll feeds, auto-ingest new posts
 - **Importers** — browser bookmarks, Pocket, Raindrop
-- **Collections** — group entries by topic
 - **Telegram bot** — send a link, it is ingested
-- **Rediscovery** — browse by month, star, random, "on this day"
+- **Rediscovery** — browse by month, star, `random`, `on-this-day`
 - **Encrypted sync** — zero-knowledge backup to a server you control
 - **Export** — markdown reading list
 
@@ -81,12 +98,28 @@ pliny search "rust async"       # full-text + semantic
 pliny stats                     # source breakdown
 pliny export                    # markdown reading list
 
+# Organise
+pliny collections                       # list them, with sizes
+pliny collections new "Reading list"    # create
+pliny collections add "Reading list" <id> [<id>...]
+pliny collections remove "Reading list" <id>
+pliny collections delete "Reading list" # entries stay in the library
+pliny star <id> [<id>...]               # favourite; idempotent
+pliny star --off <id>                   # remove the star
+
+# Rediscover
+pliny random                    # one random entry
+pliny on-this-day               # captured on this day in earlier years
+
 # For agents
-pliny mcp                       # MCP server (stdio) — search, ingest, note, connect
+pliny mcp                       # MCP server (stdio)
 
 # Serve the dashboard
 pliny serve                     # http://localhost:3131
 ```
+
+`collections` and `star` are **idempotent**, so they are safe to re-run from a
+script. A bad id fails loudly with a non-zero exit rather than being skipped.
 
 ## Semantic search
 
@@ -123,9 +156,9 @@ Send a URL to your bot → it is extracted and stored. Plain text becomes a note
 
 ```
 src/
-├── core/            Entry, SourceType, Author, Connection, Extractor trait
+├── core/            Entry, SourceType, Author, Extractor trait
 ├── extractors/      Web, X, YouTube, GitHub, Reddit — ordered registry
-├── store/           SQLite, FTS5, embeddings table, provenance, schema
+├── store/           SQLite (WAL), FTS5, embeddings table, collections, schema
 ├── search/          FTS5, ONNX embedder, hybrid RRF fusion
 ├── mcp/             MCP stdio server for AI agents
 ├── feed/            RSS/Atom monitor
@@ -150,7 +183,7 @@ Stored at the OS-specific data directory (`~/Library/Application Support/pliny/`
 ## Tests
 
 ```bash
-cargo test     # 95 tests — extractors, store, search, API, MCP, backup, import, feed
+cargo test     # 117 tests — extractors, store, search, API, MCP, backup, import, feed
 ```
 
 ## License

@@ -14,7 +14,7 @@ Pliny is a **local-first** knowledge engine. Your data is stored on your own mac
 
 Pliny stores, on your local filesystem:
 - The content you capture or write (titles, text, URLs, source types).
-- Your stars, collections, connections, and tags.
+- Your stars, collections, and tags.
 - Embedding vectors (numeric representations) used for semantic search — derived from your content and stored alongside it in the same local database.
 
 ## Where data lives

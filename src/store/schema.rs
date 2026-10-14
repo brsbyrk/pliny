@@ -11,8 +11,8 @@ pub fn apply(conn: &Connection) -> Result<()> {
 }
 
 /// The base schema: entries, the FTS5 index with its insert/delete/update
-/// triggers, the embeddings table, indexes, collections and connections. Every
-/// statement is `IF NOT EXISTS`, so applying it to a live database is a no-op.
+/// triggers, the embeddings table, indexes and collections. Every statement is
+/// `IF NOT EXISTS`, so applying it to a live database is a no-op.
 const SCHEMA_SQL: &str = r#"
 CREATE TABLE IF NOT EXISTS entries (
     id           TEXT PRIMARY KEY,
@@ -25,8 +25,6 @@ CREATE TABLE IF NOT EXISTS entries (
     starred      INTEGER NOT NULL DEFAULT 0,
     archived     INTEGER NOT NULL DEFAULT 0,
     author       TEXT NOT NULL DEFAULT 'human',
-    derived_from TEXT NOT NULL DEFAULT '[]',
-    confidence   REAL NOT NULL DEFAULT 1.0,
     created_at   TEXT DEFAULT (datetime('now')),
     modified_at  TEXT DEFAULT (datetime('now'))
 );
@@ -81,20 +79,6 @@ CREATE TABLE IF NOT EXISTS collection_entries (
     PRIMARY KEY (collection_id, entry_id)
 );
 
--- Provenance (human vs. AI authorship)
-CREATE TABLE IF NOT EXISTS connections (
-    id         INTEGER PRIMARY KEY AUTOINCREMENT,
-    from_id    TEXT NOT NULL REFERENCES entries(id) ON DELETE CASCADE,
-    to_id      TEXT NOT NULL REFERENCES entries(id) ON DELETE CASCADE,
-    kind       TEXT NOT NULL,          -- supports | contradicts | references | derived_from
-    author     TEXT NOT NULL DEFAULT 'human',
-    note       TEXT NOT NULL DEFAULT '',
-    confidence REAL NOT NULL DEFAULT 1.0,
-    created_at TEXT DEFAULT (datetime('now'))
-);
-
-CREATE INDEX IF NOT EXISTS idx_connections_from ON connections(from_id);
-CREATE INDEX IF NOT EXISTS idx_connections_to ON connections(to_id);
 "#;
 
 /// Bring an existing database up to date: add the provenance columns older
@@ -113,18 +97,18 @@ fn run_migrations(conn: &Connection) -> Result<()> {
             [],
         )?;
     }
-    if !cols.iter().any(|c| c == "derived_from") {
-        conn.execute(
-            "ALTER TABLE entries ADD COLUMN derived_from TEXT NOT NULL DEFAULT '[]'",
-            [],
-        )?;
+    // The typed-connection graph and the `derived_from` / `confidence` fields
+    // are gone: nothing read them. The editable graph survives in git at the
+    // commit before their removal. Drop the table, then the columns — SQLite
+    // refuses to drop a column an index still references, and the table's own
+    // indexes go with it.
+    let _ = conn.execute("DROP TABLE IF EXISTS connections", []);
+    for dead in ["derived_from", "confidence"] {
+        if cols.iter().any(|c| c == dead) {
+            conn.execute(&format!("ALTER TABLE entries DROP COLUMN {dead}"), [])?;
+        }
     }
-    if !cols.iter().any(|c| c == "confidence") {
-        conn.execute(
-            "ALTER TABLE entries ADD COLUMN confidence REAL NOT NULL DEFAULT 1.0",
-            [],
-        )?;
-    }
+
     // `loved` was merged into `starred` — one favourite flag per entry.
     // Databases written while it existed still carry the column and its index;
     // drop both. The index goes first: SQLite refuses to drop a column an index

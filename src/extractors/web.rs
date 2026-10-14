@@ -60,8 +60,6 @@ impl Extractor for WebExtractor {
             tags: Vec::new(),
             created_at: chrono::Utc::now(),
             author: Author::Human,
-            derived_from: Vec::new(),
-            confidence: 1.0,
         }))
     }
 

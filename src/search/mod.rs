@@ -139,8 +139,8 @@ impl Store {
     pub fn get_entry(&self, id: &str) -> Result<Option<crate::core::Entry>> {
         let conn = self.conn();
         let mut stmt = conn.prepare(
-            "SELECT id, source_url, title, content, source_type, tags, created_at, author, derived_from, confidence
-             FROM entries WHERE id = ?"
+            "SELECT id, source_url, title, content, source_type, tags, created_at, author
+             FROM entries WHERE id = ?",
         )?;
 
         let mut rows = stmt.query_map(params![id], |row| {
@@ -148,7 +148,6 @@ impl Store {
             let tags: Vec<String> = serde_json::from_str(&tags_str).unwrap_or_default();
             let created_at: String = row.get(6)?;
             let author_str: String = row.get(7).unwrap_or_default();
-            let derived_str: String = row.get(8).unwrap_or_default();
 
             Ok(crate::core::Entry {
                 id: crate::core::EntryId(row.get(0)?),
@@ -173,8 +172,6 @@ impl Store {
                     .map(|dt| dt.with_timezone(&chrono::Utc))
                     .unwrap_or_else(|_| chrono::Utc::now()),
                 author: crate::core::Author::from_wire(&author_str),
-                derived_from: serde_json::from_str(&derived_str).unwrap_or_default(),
-                confidence: row.get(9).unwrap_or(1.0),
             })
         })?;
 

@@ -18,8 +18,6 @@ pub struct Config {
     pub port: u16,
     /// Interface the HTTP dashboard binds to. Default `0.0.0.0` (all interfaces).
     pub bind_host: String,
-    /// DeepSeek API key enabling synthesis; `None` when unset, which disables it.
-    pub deepseek_api_key: Option<String>,
     /// Directory holding the ONNX embedding model (`all-MiniLM-L6-v2/`).
     pub model_dir: PathBuf,
 }
@@ -38,7 +36,6 @@ impl Config {
             data_dir: env_path("PLINY_DATA_DIR", default_data),
             port: env_u16("PLINY_PORT", 3131),
             bind_host: env_str("PLINY_HOST", "0.0.0.0"),
-            deepseek_api_key: std::env::var("DEEPSEEK_API_KEY").ok(),
             model_dir: env_path("PLINY_MODEL_DIR", default_models),
         }
     }

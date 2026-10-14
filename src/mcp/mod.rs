@@ -169,43 +169,78 @@ impl McpServer {
                     }
                 },
                 {
-                    "name": "connect",
-                    "description": "Create a typed connection between two entries (supports/contradicts/references/derived_from).",
+                    "name": "list_collections",
+                    "description": "List the collections entries can be filed into, with their sizes.",
+                    "inputSchema": { "type": "object", "properties": {} }
+                },
+                {
+                    "name": "list_collection_entries",
+                    "description": "List the entries in one collection, newest first.",
                     "inputSchema": {
                         "type": "object",
                         "properties": {
-                            "from": { "type": "string", "description": "Source entry ID" },
-                            "to": { "type": "string", "description": "Target entry ID" },
-                            "kind": { "type": "string", "enum": ["supports", "contradicts", "references", "derived_from"], "description": "Relationship type" },
-                            "note": { "type": "string", "description": "Optional explanation" }
+                            "collection": { "type": "string", "description": "Collection name" },
+                            "limit": { "type": "integer", "description": "Max results (default 50)" }
                         },
-                        "required": ["from", "to", "kind"]
+                        "required": ["collection"]
                     }
                 },
                 {
-                    "name": "list_connections",
-                    "description": "List all typed connections to or from an entry.",
+                    "name": "create_collection",
+                    "description": "Create a collection. An existing name is reported, not an error.",
                     "inputSchema": {
                         "type": "object",
                         "properties": {
-                            "id": { "type": "string", "description": "Entry ID" }
+                            "name": { "type": "string", "description": "Collection name" }
                         },
-                        "required": ["id"]
+                        "required": ["name"]
                     }
                 },
                 {
-                    "name": "synthesize",
-                    "description": "Write an AI-synthesized insight entry derived from other entries.",
+                    "name": "add_to_collection",
+                    "description": "File entries into a collection by name.",
                     "inputSchema": {
                         "type": "object",
                         "properties": {
-                            "title": { "type": "string", "description": "Insight title" },
-                            "content": { "type": "string", "description": "Synthesized text" },
-                            "agent": { "type": "string", "description": "Agent name for provenance" },
-                            "derived_from": { "type": "array", "items": { "type": "string" }, "description": "Source entry IDs" },
-                            "confidence": { "type": "number", "description": "0.0-1.0 confidence (default 0.7)" }
+                            "collection": { "type": "string", "description": "Collection name" },
+                            "entries": { "type": "array", "items": { "type": "string" }, "description": "Entry IDs" }
                         },
-                        "required": ["title", "content", "derived_from"]
+                        "required": ["collection", "entries"]
+                    }
+                },
+                {
+                    "name": "remove_from_collection",
+                    "description": "Remove entries from a collection by name.",
+                    "inputSchema": {
+                        "type": "object",
+                        "properties": {
+                            "collection": { "type": "string", "description": "Collection name" },
+                            "entries": { "type": "array", "items": { "type": "string" }, "description": "Entry IDs" }
+                        },
+                        "required": ["collection", "entries"]
+                    }
+                },
+                {
+                    "name": "delete_collection",
+                    "description": "Delete a collection. The entries themselves stay in the library.",
+                    "inputSchema": {
+                        "type": "object",
+                        "properties": {
+                            "collection": { "type": "string", "description": "Collection name" }
+                        },
+                        "required": ["collection"]
+                    }
+                },
+                {
+                    "name": "star",
+                    "description": "Star entries as favourites, or unstar them with starred=false. Idempotent.",
+                    "inputSchema": {
+                        "type": "object",
+                        "properties": {
+                            "entries": { "type": "array", "items": { "type": "string" }, "description": "Entry IDs" },
+                            "starred": { "type": "boolean", "description": "true to star (default), false to unstar" }
+                        },
+                        "required": ["entries"]
                     }
                 }
             ]
@@ -225,9 +260,13 @@ impl McpServer {
             "ingest" => self.tool_ingest(&args),
             "note" => self.tool_note(&args),
             "get_entry" => self.tool_get_entry(&args),
-            "connect" => self.tool_connect(&args),
-            "list_connections" => self.tool_list_connections(&args),
-            "synthesize" => self.tool_synthesize(&args),
+            "list_collections" => self.tool_list_collections(&args),
+            "list_collection_entries" => self.tool_list_collection_entries(&args),
+            "create_collection" => self.tool_create_collection(&args),
+            "add_to_collection" => self.tool_add_to_collection(&args),
+            "remove_from_collection" => self.tool_remove_from_collection(&args),
+            "delete_collection" => self.tool_delete_collection(&args),
+            "star" => self.tool_star(&args),
             _ => return Err(format!("Unknown tool: {name}")),
         }?;
 
@@ -293,7 +332,8 @@ impl McpServer {
             .map_err(|e| e.to_string())?;
 
         match entry {
-            Some(entry) => {
+            Some(mut entry) => {
+                entry.author = crate::core::Author::Agent("mcp".to_string());
                 let id = entry.id.to_string();
                 let title = entry.title.clone();
                 let inserted =
@@ -323,7 +363,7 @@ impl McpServer {
 
         // Unique per write, not per second. See EntryId::authored.
         let id = crate::core::EntryId::authored("note", &title, text);
-        let entry = crate::core::Entry::captured(
+        let mut entry = crate::core::Entry::captured(
             id.clone(),
             String::new(),
             title,
@@ -331,174 +371,221 @@ impl McpServer {
             crate::core::SourceType::Note,
             Vec::new(),
         );
+        // Written through MCP, so an agent put it here. Without this every
+        // entry claims "Human capture" and the author field carries no
+        // information at all.
+        entry.author = crate::core::Author::Agent("mcp".to_string());
         crate::store::store_entry(&self.store, self.embedder.as_ref(), &entry)
             .map_err(|e| e.to_string())?;
         Ok(format!("Note saved [id: {}]", id.0))
     }
 
-    /// Return one entry's title, author, confidence and content, plus its sources. A missing id is reported in the text, not as an error.
+    /// Return one entry's title, author and content. A missing id is reported
+    /// in the text, not as an error.
     fn tool_get_entry(&self, args: &Value) -> Result<String, String> {
         let id = args
             .get("id")
             .and_then(|i| i.as_str())
             .ok_or("id required")?;
         match self.store.get_entry(id).map_err(|e| e.to_string())? {
-            Some(entry) => {
-                let mut out = format!(
-                    "Title: {}\nAuthor: {}\nConfidence: {}\n\n{}\n",
-                    entry.title,
-                    entry.author.as_str(),
-                    entry.confidence,
-                    entry.content
-                );
-                if !entry.derived_from.is_empty() {
-                    out.push_str(&format!(
-                        "\nDerived from: {}\n",
-                        entry.derived_from.join(", ")
-                    ));
-                }
-                Ok(out)
-            }
+            Some(entry) => Ok(format!(
+                "Title: {}\nAuthor: {}\n\n{}\n",
+                entry.title,
+                entry.author.as_str(),
+                entry.content
+            )),
             None => Ok(format!("Entry not found: {id}")),
         }
     }
 
-    /// Store a typed connection between two entries. Err on an unknown kind string.
-    fn tool_connect(&self, args: &Value) -> Result<String, String> {
-        let from = args
-            .get("from")
-            .and_then(|f| f.as_str())
-            .ok_or("from required")?;
-        let to = args
-            .get("to")
-            .and_then(|t| t.as_str())
-            .ok_or("to required")?;
-        let kind_str = args
-            .get("kind")
-            .and_then(|k| k.as_str())
-            .ok_or("kind required")?;
-        let note = args
-            .get("note")
-            .and_then(|n| n.as_str())
-            .unwrap_or("")
-            .to_string();
-
-        let kind = crate::core::ConnectionKind::from_wire(kind_str)
-            .ok_or(format!("Invalid kind: {kind_str}"))?;
-
-        let conn = crate::core::Connection {
-            from: crate::core::EntryId(from.to_string()),
-            to: crate::core::EntryId(to.to_string()),
-            kind,
-            author: crate::core::Author::Agent("mcp".to_string()),
-            note,
-            confidence: 1.0,
-            created_at: chrono::Utc::now(),
-        };
-        self.store
-            .add_connection(&conn)
-            .map_err(|e| e.to_string())?;
-        Ok(format!("Connected {from} --{}--> {to}", kind_str))
-    }
-
-    /// Render an entry's stored connections and its derived_from provenance.
-    fn tool_list_connections(&self, args: &Value) -> Result<String, String> {
-        let id = args
-            .get("id")
-            .and_then(|i| i.as_str())
-            .ok_or("id required")?;
-        let conns = self.store.list_connections(id).map_err(|e| e.to_string())?;
-
-        // Provenance recorded at write time lives in the entry's `derived_from`,
-        // not in the connections table. Reading only the table answered
-        // "No connections." for every synthesized insight — so the one thing this
-        // product exists to show was invisible to the tool built to show it.
-        //
-        // Derived here rather than written into the table by `synthesize`: one
-        // stored source, one view built from it, so the two cannot drift apart.
-        let derived: Vec<String> = self
-            .store
-            .get_entry(id)
-            .map_err(|e| e.to_string())?
-            .map(|e| e.derived_from)
-            .unwrap_or_default();
-
-        if conns.is_empty() && derived.is_empty() {
-            return Ok("No connections.".to_string());
+    /// List the collections an entry can be filed into, with their sizes.
+    fn tool_list_collections(&self, _args: &Value) -> Result<String, String> {
+        let cols = self.store.list_collections().map_err(|e| e.to_string())?;
+        if cols.is_empty() {
+            return Ok("No collections yet. Create one with create_collection.".to_string());
         }
         let mut out = String::new();
-        for c in conns {
-            out.push_str(&format!(
-                "{} --{}--> {} ({})\n",
-                c.from,
-                c.kind.as_str(),
-                c.to,
-                c.note
-            ));
-        }
-        for source in derived {
-            out.push_str(&format!("{id} --derived_from--> {source}\n"));
+        for (_, name, count) in cols {
+            out.push_str(&format!("{name} ({count} entries)\n"));
         }
         Ok(out)
     }
 
-    /// Store an insight citing at least one existing entry. Err when `derived_from` is empty or names an id that does not exist.
-    fn tool_synthesize(&self, args: &Value) -> Result<String, String> {
-        let title = args
-            .get("title")
-            .and_then(|t| t.as_str())
-            .ok_or("title required")?;
-        let content = args
-            .get("content")
+    /// List the entries in one collection, newest first.
+    fn tool_list_collection_entries(&self, args: &Value) -> Result<String, String> {
+        let name = args
+            .get("collection")
             .and_then(|c| c.as_str())
-            .ok_or("content required")?;
-        let agent = args.get("agent").and_then(|a| a.as_str()).unwrap_or("mcp");
-        let derived_from = args
-            .get("derived_from")
-            .and_then(|d| d.as_array())
-            .ok_or("derived_from array required")?
-            .iter()
-            .filter_map(|v| v.as_str().map(|s| s.to_string()))
-            .collect();
-        let confidence = args
-            .get("confidence")
-            .and_then(|c| c.as_f64())
-            .unwrap_or(0.7) as f32;
-
-        // Every cited source must exist, or the call fails.
-        //
-        // Measured before this guard: `derived_from` listing two ids that were
-        // never ingested was accepted and stored with confidence 0.9 — a receipt
-        // for a source that does not exist. `connect` refuses that (the foreign
-        // key catches it), and the tool that exists to produce receipts must not
-        // be the lax one. An insight's whole value is that its provenance is
-        // checkable; a citation that resolves to nothing makes it unverifiable
-        // while still looking trustworthy.
-        let derived_from: Vec<String> = derived_from;
-        if derived_from.is_empty() {
-            return Err("derived_from must name at least one source".to_string());
+            .ok_or("collection required")?;
+        let limit = args.get("limit").and_then(|l| l.as_u64()).unwrap_or(50) as usize;
+        let col = self
+            .store
+            .collection_id_by_name(name)
+            .map_err(|e| e.to_string())?
+            .ok_or_else(|| format!("no collection named {name:?}"))?;
+        let rows = self
+            .store
+            .get_collection_entries(&col, limit)
+            .map_err(|e| e.to_string())?;
+        if rows.is_empty() {
+            return Ok(format!("{name} is empty."));
         }
-        for source in &derived_from {
-            match self.store.exists(source) {
-                Ok(true) => {}
-                Ok(false) => return Err(format!("derived_from id not found: {source}")),
-                Err(e) => return Err(format!("could not verify {source}: {e}")),
+        let mut out = String::new();
+        for (i, r) in rows.iter().enumerate() {
+            out.push_str(&format!(
+                "{}. {} [{}]\n   id: {}\n",
+                i + 1,
+                r.title,
+                r.source_type,
+                r.id
+            ));
+        }
+        Ok(out)
+    }
+
+    /// Create a collection. Idempotent: an existing name is reported, not an error.
+    fn tool_create_collection(&self, args: &Value) -> Result<String, String> {
+        let name = args
+            .get("name")
+            .and_then(|n| n.as_str())
+            .ok_or("name required")?;
+        let existed = self
+            .store
+            .collection_id_by_name(name)
+            .map_err(|e| e.to_string())?
+            .is_some();
+        let id = self
+            .store
+            .create_collection(name)
+            .map_err(|e| e.to_string())?;
+        Ok(if existed {
+            format!("Collection already exists: {name} [{id}]")
+        } else {
+            format!("Created collection: {name} [{id}]")
+        })
+    }
+
+    /// File entries into a collection. An unknown entry id is reported, not dropped.
+    fn tool_add_to_collection(&self, args: &Value) -> Result<String, String> {
+        let name = args
+            .get("collection")
+            .and_then(|c| c.as_str())
+            .ok_or("collection required")?;
+        let ids = arg_string_array(args, "entries")?;
+        let col = self
+            .store
+            .collection_id_by_name(name)
+            .map_err(|e| e.to_string())?
+            .ok_or_else(|| format!("no collection named {name:?}"))?;
+        let (mut added, mut present) = (0, 0);
+        let mut failed: Vec<String> = Vec::new();
+        for id in &ids {
+            match self.store.add_to_collection(&col, id) {
+                Ok(true) => added += 1,
+                Ok(false) => present += 1,
+                Err(e) => failed.push(format!("{id} ({e})")),
             }
         }
-
-        // Same reason as `note`: a per-second id collapses several insights
-        // written in one turn into one entry.
-        let id = crate::core::EntryId::authored("synth", title, content);
-        let entry = crate::core::Entry::synthesized(
-            id.clone(),
-            title.to_string(),
-            content.to_string(),
-            agent,
-            derived_from,
-            confidence,
-        );
-        crate::store::store_entry(&self.store, self.embedder.as_ref(), &entry)
-            .map_err(|e| e.to_string())?;
-        Ok(format!("Synthesized [id: {}]", id.0))
+        let mut out = format!("Added {added} to {name}; {present} were already there.");
+        if !failed.is_empty() {
+            out.push_str(&format!("\nRefused: {}", failed.join(", ")));
+        }
+        Ok(out)
     }
+
+    /// Remove entries from a collection.
+    fn tool_remove_from_collection(&self, args: &Value) -> Result<String, String> {
+        let name = args
+            .get("collection")
+            .and_then(|c| c.as_str())
+            .ok_or("collection required")?;
+        let ids = arg_string_array(args, "entries")?;
+        let col = self
+            .store
+            .collection_id_by_name(name)
+            .map_err(|e| e.to_string())?
+            .ok_or_else(|| format!("no collection named {name:?}"))?;
+        let mut removed = 0;
+        for id in &ids {
+            if self
+                .store
+                .remove_from_collection(&col, id)
+                .map_err(|e| e.to_string())?
+            {
+                removed += 1;
+            }
+        }
+        Ok(format!("Removed {removed} from {name}."))
+    }
+
+    /// Delete a collection. The entries themselves stay in the library.
+    fn tool_delete_collection(&self, args: &Value) -> Result<String, String> {
+        let name = args
+            .get("collection")
+            .and_then(|c| c.as_str())
+            .ok_or("collection required")?;
+        let col = self
+            .store
+            .collection_id_by_name(name)
+            .map_err(|e| e.to_string())?
+            .ok_or_else(|| format!("no collection named {name:?}"))?;
+        let size = self.store.count_in_collection(&col).unwrap_or(0);
+        if self
+            .store
+            .delete_collection(&col)
+            .map_err(|e| e.to_string())?
+        {
+            Ok(format!(
+                "Deleted collection: {name}. Its {size} entries stay in the library."
+            ))
+        } else {
+            Ok(format!("Collection already gone: {name}"))
+        }
+    }
+
+    /// Star entries, or unstar them. Idempotent, so re-running is safe.
+    fn tool_star(&self, args: &Value) -> Result<String, String> {
+        let ids = arg_string_array(args, "entries")?;
+        let wanted = args
+            .get("starred")
+            .and_then(|s| s.as_bool())
+            .unwrap_or(true);
+        let mut done = 0;
+        let mut unknown: Vec<String> = Vec::new();
+        for id in &ids {
+            if self
+                .store
+                .get_entry(id)
+                .map_err(|e| e.to_string())?
+                .is_none()
+            {
+                unknown.push(id.clone());
+                continue;
+            }
+            self.store
+                .set_starred(id, wanted)
+                .map_err(|e| e.to_string())?;
+            done += 1;
+        }
+        let verb = if wanted { "Starred" } else { "Unstarred" };
+        let mut out = format!("{verb} {done}.");
+        if !unknown.is_empty() {
+            out.push_str(&format!("\nNot found: {}", unknown.join(", ")));
+        }
+        Ok(out)
+    }
+}
+
+/// Read a required array of strings from tool arguments.
+fn arg_string_array(args: &Value, key: &str) -> Result<Vec<String>, String> {
+    args.get(key)
+        .and_then(|v| v.as_array())
+        .ok_or_else(|| format!("{key} array required"))?
+        .iter()
+        .map(|v| {
+            v.as_str()
+                .map(|s| s.to_string())
+                .ok_or_else(|| format!("{key} must contain only strings"))
+        })
+        .collect()
 }

@@ -39,26 +39,40 @@ Pliny records, for every entry:
 
 | Field | Meaning |
 |---|---|
-| `author` | who asserted it — a human or an AI |
-| `derived_from` | what it was built on |
-| `confidence` | how sure the author was |
-| connections | typed links: `supports`, `contradicts`, `references`, `derived-from` |
+| `author` | who put it there — `human`, or `agent:<name>` for an agent's write |
+| `source_url` | where it came from; empty for your own notes |
+| `created_at` | when it was captured |
+| tags / collection | how you filed it |
 
 This is a **data model**, not a feature. That distinction is the whole strategy.
 
 Agents read and write it through **MCP** — `search`, `ingest`, `note`,
-`connect`, `list_connections`, `synthesize`.
+`get_entry`, and the collection tools (`list_collections`,
+`add_to_collection`, …) plus `star`.
+
+**What was cut, and why.** The first design also carried `derived_from`,
+`confidence` and typed `connections` (`supports` / `contradicts` /
+`references`), written by `connect` and `synthesize` over MCP. They were
+removed because nothing read them: no traversal existed, search ignored them,
+and `confidence` was either a constant `1.0` or a number the model made up. A
+field that accumulates and is never read is not a moat, it is a column. The
+code is in git history if the need ever appears.
 
 ## Why this is defensible
 
 The moat is not the MCP server. A competitor can add one in a week.
 
-The moat is that provenance **accumulates**. A rival can add a column tomorrow.
-They cannot retroactively give ten thousand already-stored entries provenance
-that was never recorded. Every entry Pliny holds widens a gap they cannot close.
+The moat is that the record **accumulates**. A rival can add a column tomorrow.
+They cannot retroactively say who wrote the ten thousand entries they already
+hold, or where each came from. Every entry Pliny holds widens a gap they cannot
+close.
 
-Synthesis is deliberately **left to the agent**. Pliny is the substrate that
-remembers where things came from. It is not a chat interface.
+That argument only holds for fields the product actually USES. `author` is
+shown in the dashboard and written truthfully by MCP, so it is a record;
+`derived_from` and `confidence` were neither, which is why they are gone.
+
+Pliny is the substrate that remembers where things came from. It is not a chat
+interface.
 
 ## Who it is for
 

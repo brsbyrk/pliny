@@ -60,7 +60,7 @@ impl SourceType {
 pub struct EntryId(pub String);
 
 impl EntryId {
-    /// An id for content the system authors itself — a note, a synthesized
+    /// An id for content the system authors itself — a note, an imported
     /// insight.
     ///
     /// It must be unique per write. A seconds-resolution timestamp is not: five
@@ -200,69 +200,12 @@ impl Author {
     }
 }
 
-/// The typed relationship between two entries.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
-pub enum ConnectionKind {
-    /// Entry A supports/corroborates entry B
-    Supports,
-    /// Entry A contradicts entry B
-    Contradicts,
-    /// Entry A references/builds-on entry B
-    References,
-    /// Entry A was derived from entry B (synthesis)
-    DerivedFrom,
-}
-
-impl ConnectionKind {
-    /// Stable wire string stored in the database (`"supports"`,
-    /// `"derived_from"`, …).
-    pub fn as_str(&self) -> &'static str {
-        match self {
-            ConnectionKind::Supports => "supports",
-            ConnectionKind::Contradicts => "contradicts",
-            ConnectionKind::References => "references",
-            ConnectionKind::DerivedFrom => "derived_from",
-        }
-    }
-
-    /// Parse a wire string into a kind, or `None` when it is unrecognised so a
-    /// corrupt row surfaces instead of being guessed at.
-    pub fn from_wire(s: &str) -> Option<Self> {
-        match s {
-            "supports" => Some(ConnectionKind::Supports),
-            "contradicts" => Some(ConnectionKind::Contradicts),
-            "references" => Some(ConnectionKind::References),
-            "derived_from" => Some(ConnectionKind::DerivedFrom),
-            _ => None,
-        }
-    }
-}
-
-/// A typed connection between two entries.
-#[derive(Debug, Clone, Serialize, Deserialize)]
-pub struct Connection {
-    /// Entry the relationship starts from (the subject).
-    pub from: EntryId,
-    /// Entry the relationship points to (the object).
-    pub to: EntryId,
-    /// What `from` does to `to` — supports, contradicts, and so on.
-    pub kind: ConnectionKind,
-    /// Who asserted the connection — a human or an agent.
-    pub author: Author,
-    /// Free-text justification for the link; may be empty.
-    pub note: String,
-    /// Confidence in the link, 0.0-1.0.
-    pub confidence: f32,
-    /// When the connection was recorded (UTC).
-    pub created_at: chrono::DateTime<chrono::Utc>,
-}
-
 /// A captured knowledge entry — the central data type.
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct Entry {
     /// Stable id derived from the source URL or the write; primary key in the store.
     pub id: EntryId,
-    /// URL the entry was captured from; empty for notes and synthesized entries.
+    /// URL the entry was captured from; empty for notes.
     pub source_url: String,
     /// Display title — the page title, the head of a tweet, or user-supplied text.
     pub title: String,
@@ -274,12 +217,8 @@ pub struct Entry {
     pub tags: Vec<String>,
     /// Capture time, in UTC.
     pub created_at: chrono::DateTime<chrono::Utc>,
-    /// Who wrote this — human capture vs. AI synthesis
+    /// Who wrote this into the base — a human capture or an agent.
     pub author: Author,
-    /// IDs of entries this was derived from (empty = original capture)
-    pub derived_from: Vec<String>,
-    /// Confidence 0.0–1.0 for AI-generated entries (1.0 for human captures)
-    pub confidence: f32,
 }
 
 impl Entry {
@@ -301,31 +240,6 @@ impl Entry {
             tags,
             created_at: chrono::Utc::now(),
             author: Author::Human,
-            derived_from: Vec::new(),
-            confidence: 1.0,
-        }
-    }
-
-    /// An AI-synthesized entry derived from other entries.
-    pub fn synthesized(
-        id: EntryId,
-        title: String,
-        content: String,
-        agent: &str,
-        derived_from: Vec<String>,
-        confidence: f32,
-    ) -> Self {
-        Self {
-            id,
-            source_url: String::new(),
-            title,
-            content,
-            source_type: SourceType::Note,
-            tags: vec!["synthesis".to_string()],
-            created_at: chrono::Utc::now(),
-            author: Author::Agent(agent.to_string()),
-            derived_from,
-            confidence,
         }
     }
 }
@@ -345,23 +259,6 @@ mod tests {
             vec![],
         );
         assert_eq!(e.author, Author::Human);
-        assert!(e.derived_from.is_empty());
-        assert_eq!(e.confidence, 1.0);
-    }
-
-    #[test]
-    fn synthesized_entry_has_agent_provenance() {
-        let e = Entry::synthesized(
-            EntryId("s1".into()),
-            "Summary".into(),
-            "Synthesized text".into(),
-            "pliny",
-            vec!["a".into(), "b".into()],
-            0.7,
-        );
-        assert_eq!(e.author, Author::Agent("pliny".into()));
-        assert_eq!(e.derived_from, vec!["a".to_string(), "b".to_string()]);
-        assert_eq!(e.confidence, 0.7);
     }
 
     #[test]
@@ -372,19 +269,6 @@ mod tests {
             Author::Agent("claude".into())
         );
         assert_eq!(Author::Agent("x".into()).as_str(), "agent:x");
-    }
-
-    #[test]
-    fn connection_kind_roundtrip() {
-        for k in [
-            ConnectionKind::Supports,
-            ConnectionKind::Contradicts,
-            ConnectionKind::References,
-            ConnectionKind::DerivedFrom,
-        ] {
-            assert_eq!(ConnectionKind::from_wire(k.as_str()), Some(k));
-        }
-        assert_eq!(ConnectionKind::from_wire("bogus"), None);
     }
 
     /// The collision that motivated `from_url`: two posts by one author whose

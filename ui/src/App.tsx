@@ -13,9 +13,6 @@ import {
   AlertDialogDescription, AlertDialogFooter, AlertDialogHeader, AlertDialogTitle,
 } from '@/components/ui/alert-dialog';
 import { ScrollArea } from '@/components/ui/scroll-area';
-import {
-  DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuLabel, DropdownMenuTrigger,
-} from '@/components/ui/dropdown-menu';
 import { toast } from 'sonner';
 import {
   Sidebar, SidebarProvider, SidebarTrigger, SidebarContent, SidebarFooter,
@@ -27,7 +24,7 @@ import { Skeleton } from '@/components/ui/skeleton';
 import { ContentBody } from '@/components/ContentBody';
 import {
   Search, Plus, Sun, Moon, X, ExternalLink, Cloud,
-  Star, FolderPlus, Folder, FolderOpen, Inbox, BookOpen, Pencil, Trash2, Link2, ChevronLeft, ChevronRight,
+  Star, FolderPlus, Folder, FolderOpen, Inbox, BookOpen, Pencil, Trash2, ChevronLeft, ChevronRight,
 } from 'lucide-react';
 
 interface Entry {
@@ -40,17 +37,6 @@ interface Entry {
   tags?: string[];
   starred: boolean;
   author?: string;
-  derived_from?: string[];
-  confidence?: number;
-}
-
-interface Connection {
-  from: string;
-  to: string;
-  kind: string;
-  author: string;
-  note: string;
-  confidence: number;
 }
 
 /**
@@ -79,14 +65,6 @@ type SourceFilter = (typeof SOURCE_TYPES)[number];
 type Theme = 'dark' | 'light';
 
 const SRC_LABELS: Record<string, string> = { x: 'X', youtube: 'YT', github: 'GH', reddit: 'Reddit', web: 'Web', feed: 'Feed', note: 'Note' };
-
-/** The typed connection vocabulary. One list, so the menu and the labels agree. */
-const CONNECTION_KINDS: { value: string; label: string }[] = [
-  { value: 'references', label: 'references' },
-  { value: 'supports', label: 'supports' },
-  { value: 'contradicts', label: 'contradicts' },
-  { value: 'derived_from', label: 'derived from' },
-];
 
 function timeAgo(iso: string) {
   const diff = Date.now() - new Date(iso).getTime();
@@ -152,7 +130,6 @@ export default function App() {
   const [detail, setDetail] = useState<Entry | null>(null);
   const [detailContent, setDetailContent] = useState<string | null>(null);
   const [related, setRelated] = useState<Entry[] | null>(null);
-  const [connections, setConnections] = useState<Connection[]>([]);
   const [colOpen, setColOpen] = useState(false);
   const [colFor, setColFor] = useState<string | null>(null);
   const [colName, setColName] = useState('');
@@ -224,7 +201,7 @@ export default function App() {
     setPendingDelete(null);
     try {
       await fetch(`${API}/api/entry/${id}`, { method: 'DELETE' });
-      setDetail(null); setDetailContent(null); setRelated(null); setConnections([]);
+      setDetail(null); setDetailContent(null); setRelated(null);
       fetchEntries(query, page); fetchStats();
       showToast('Deleted');
     } catch { showToast('Error'); }
@@ -540,7 +517,7 @@ export default function App() {
   };
 
   const openDetail = async (entry: Entry) => {
-    setDetail(entry); setDetailContent(null); setRelated(null); setConnections([]);
+    setDetail(entry); setDetailContent(null); setRelated(null);
     try {
       const r = await fetch(`${API}/api/entry/${entry.id}`);
       if (r.ok) {
@@ -555,21 +532,11 @@ export default function App() {
           source_url: d.source_url ?? prev.source_url,
           source_type: d.source_type ?? prev.source_type,
           author: d.author ?? prev.author,
-          confidence: d.confidence ?? prev.confidence,
-          derived_from: d.derived_from ?? prev.derived_from,
         } : prev);
       } else {
         setDetailContent(entry.snippet);
       }
     } catch { setDetailContent(entry.snippet); }
-    // Fetch connections
-    try {
-      const r = await fetch(`${API}/api/entry/${entry.id}/connections`);
-      if (r.ok) {
-        const d = await r.json();
-        if (d.connections) setConnections(d.connections);
-      }
-    } catch { /* */ }
     // Fetch related entries
     try {
       const r = await fetch(`${API}/api/entry/${entry.id}/related`);
@@ -603,7 +570,7 @@ export default function App() {
 
   // The sidebar only earns its column when it has something to show — an empty
   // 280px strip next to the prose is the worst of both widths.
-  const hasSidebar = !!detail && ((detail.derived_from?.length ?? 0) > 0 || connections.length > 0 || (related?.length ?? 0) > 0);
+  const hasSidebar = !!detail && (related?.length ?? 0) > 0;
 
   // Keyboard shortcuts
   useEffect(() => {
@@ -1068,10 +1035,7 @@ export default function App() {
                 <dd className="text-foreground/80 tabular-nums">{new Date(detail.created_at).toLocaleString()}</dd>
                 <dt className="text-muted-foreground">Origin</dt>
                 <dd className="text-foreground/80">
-                  {detail.author && detail.author.startsWith('agent:') ? `AI · ${detail.author.slice(6)}` : 'Human capture'}
-                  {detail.confidence !== undefined && detail.confidence < 1.0 && (
-                    <span className="text-muted-foreground"> · {Math.round(detail.confidence * 100)}% confidence</span>
-                  )}
+                  {detail.author && detail.author.startsWith('agent:') ? `Agent · ${detail.author.slice(6)}` : 'Human capture'}
                 </dd>
               </dl>
 
@@ -1121,91 +1085,19 @@ export default function App() {
                 {hasSidebar && (
                   <ScrollArea className="h-full border-t md:border-t-0 md:border-l">
                   <div className="px-4 py-5">
-                    {(detail.derived_from?.length ?? 0) > 0 && (
-                      <section className="pb-4 mb-4 border-b last:border-b-0 last:pb-0 last:mb-0">
-                        <h4 className="text-[10px] font-medium uppercase tracking-wider text-muted-foreground/70 mb-2">Provenance</h4>
-                        <div className="flex flex-col gap-1.5">
-                          {detail.derived_from!.map((src, i) => (
-                            <div key={i} className="flex items-center gap-2 text-xs text-muted-foreground min-w-0">
-                              <span className="text-primary/70 shrink-0">derived from</span>
-                              <a href="#" onClick={(e) => { e.preventDefault(); openDetail({ id: src, title: src, source_url: '', source_type: 'note', created_at: '', snippet: '', starred: false }); }} className="hover:text-foreground truncate">{src}</a>
-                            </div>
-                          ))}
-                        </div>
-                      </section>
-                    )}
-                    {connections.length > 0 && (
-                      <section className="pb-4 mb-4 border-b last:border-b-0 last:pb-0 last:mb-0">
-                        <h4 className="text-[10px] font-medium uppercase tracking-wider text-muted-foreground/70 mb-2">Connections</h4>
-                        <div className="flex flex-col gap-1.5">
-                          {connections.map((c, i) => {
-                            const other = c.from === detail.id ? c.to : c.from;
-                            const kindLabel: Record<string, string> = {
-                              supports: 'supports', contradicts: 'contradicts',
-                              references: 'references', derived_from: 'derived from',
-                            };
-                            return (
-                              <div key={i} className="flex items-center gap-2 text-xs text-muted-foreground min-w-0">
-                                <span className="text-primary/70 shrink-0">{kindLabel[c.kind] || c.kind}</span>
-                                <a href="#" onClick={(e) => { e.preventDefault(); openDetail({ id: other, title: other, source_url: '', source_type: 'note', created_at: '', snippet: '', starred: false }); }} className="hover:text-foreground truncate">
-                                  {other}
-                                </a>
-                                {c.note && <span className="text-muted-foreground truncate">— {c.note}</span>}
-                              </div>
-                            );
-                          })}
-                        </div>
-                      </section>
-                    )}
                     {related && related.length > 0 && (
                       <section className="pb-4 mb-4 border-b last:border-b-0 last:pb-0 last:mb-0">
                         <h4 className="text-[10px] font-medium uppercase tracking-wider text-muted-foreground/70 mb-2">Related</h4>
                         <div className="flex flex-col gap-1">
                           {related.map(r => (
-                            <div key={r.id} className="relative flex items-center gap-1 group">
                               <a
+                                key={r.id}
                                 href="#"
                                 onClick={(e) => { e.preventDefault(); openDetail(r); }}
-                                className="text-[13px] text-muted-foreground hover:text-foreground truncate transition-colors flex-1"
+                                className="text-[13px] text-muted-foreground hover:text-foreground truncate transition-colors"
                               >
                                 {r.title}
                               </a>
-                              <DropdownMenu>
-                                <DropdownMenuTrigger asChild>
-                                  <Button
-                                    variant="ghost" size="icon"
-                                    title="Connect this entry to that one"
-                                    className="h-6 w-6 shrink-0 text-muted-foreground/70 hover:text-primary"
-                                  >
-                                    <Link2 className="h-3.5 w-3.5" />
-                                  </Button>
-                                </DropdownMenuTrigger>
-                                <DropdownMenuContent align="end" className="w-36">
-                                  <DropdownMenuLabel className="text-[10px] uppercase tracking-wide text-muted-foreground">
-                                    Connect as
-                                  </DropdownMenuLabel>
-                                  {CONNECTION_KINDS.map(k => (
-                                    <DropdownMenuItem
-                                      key={k.value}
-                                      className="text-xs"
-                                      onSelect={async () => {
-                                        try {
-                                          await fetch(`${API}/api/connections`, {
-                                            method: 'POST', headers: { 'Content-Type': 'application/json' },
-                                            body: JSON.stringify({ from: detail.id, to: r.id, kind: k.value }),
-                                          });
-                                          const rr = await fetch(`${API}/api/entry/${detail.id}/connections`);
-                                          if (rr.ok) setConnections((await rr.json()).connections || []);
-                                          showToast(`Connected: ${k.label}`);
-                                        } catch { showToast('Error'); }
-                                      }}
-                                    >
-                                      {k.label}
-                                    </DropdownMenuItem>
-                                  ))}
-                                </DropdownMenuContent>
-                              </DropdownMenu>
-                            </div>
                           ))}
                         </div>
                       </section>

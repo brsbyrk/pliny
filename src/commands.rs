@@ -428,3 +428,156 @@ pub async fn restore(config: &pliny::config::Config, password: &str) -> Result<(
     println!("Restored latest backup from {}", sync.server_url);
     Ok(())
 }
+
+/// Open the store for a CLI command.
+fn open_store(config: &pliny::config::Config) -> Result<pliny::store::Store> {
+    pliny::store::Store::open(&config.data_dir.join("pliny.db"))
+}
+
+/// Resolve a collection name to its id, or fail with the name the user typed.
+fn collection_id(store: &pliny::store::Store, name: &str) -> Result<String> {
+    store
+        .collection_id_by_name(name)?
+        .ok_or_else(|| anyhow::anyhow!("no collection named {name:?}"))
+}
+
+/// List every collection with its size.
+pub fn collections_list(config: &pliny::config::Config) -> Result<()> {
+    let store = open_store(config)?;
+    let cols = store.list_collections()?;
+    if cols.is_empty() {
+        println!("No collections yet — create one with `pliny collections new <name>`.");
+        return Ok(());
+    }
+    for (_, name, count) in &cols {
+        println!("{name:<28} {count:>6}");
+    }
+    Ok(())
+}
+
+/// Create a collection. An existing name is reported, not treated as an error.
+pub fn collections_new(config: &pliny::config::Config, name: &str) -> Result<()> {
+    let store = open_store(config)?;
+    let existed = store
+        .list_collections()?
+        .iter()
+        .any(|(_, n, _)| n.eq_ignore_ascii_case(name));
+    let id = store.create_collection(name)?;
+    if existed {
+        println!("Collection already exists: {name} [{id}]");
+    } else {
+        println!("Created collection: {name} [{id}]");
+    }
+    Ok(())
+}
+
+/// Add entries to a collection. A membership is a foreign key, so an unknown
+/// entry id is reported rather than silently dropped.
+pub fn collections_add(config: &pliny::config::Config, name: &str, ids: &[String]) -> Result<()> {
+    let store = open_store(config)?;
+    let col = collection_id(&store, name)?;
+    let (mut added, mut already) = (0, 0);
+    for id in ids {
+        match store.add_to_collection(&col, id) {
+            Ok(true) => {
+                added += 1;
+                println!("Added {id} to {name}");
+            }
+            Ok(false) => {
+                already += 1;
+                println!("{id} is already in {name}");
+            }
+            Err(e) => eprintln!("{id}: {e}"),
+        }
+    }
+    println!("{added} added, {already} already present.");
+    Ok(())
+}
+
+/// Remove entries from a collection.
+pub fn collections_remove(
+    config: &pliny::config::Config,
+    name: &str,
+    ids: &[String],
+) -> Result<()> {
+    let store = open_store(config)?;
+    let col = collection_id(&store, name)?;
+    let mut removed = 0;
+    for id in ids {
+        match store.remove_from_collection(&col, id) {
+            Ok(true) => {
+                removed += 1;
+                println!("Removed {id} from {name}");
+            }
+            Ok(false) => println!("{id} was not in {name}"),
+            Err(e) => eprintln!("{id}: {e}"),
+        }
+    }
+    println!("{removed} removed.");
+    Ok(())
+}
+
+/// Delete a collection. The entries themselves stay in the library.
+pub fn collections_delete(config: &pliny::config::Config, name: &str) -> Result<()> {
+    let store = open_store(config)?;
+    let col = collection_id(&store, name)?;
+    let size = store.count_in_collection(&col).unwrap_or(0);
+    if store.delete_collection(&col)? {
+        println!("Deleted collection: {name}. Its {size} entries stay in your library.");
+    } else {
+        println!("Collection already gone: {name}");
+    }
+    Ok(())
+}
+
+/// Star entries, or unstar them with `--off`. Idempotent, so re-running it is safe.
+pub fn star(config: &pliny::config::Config, ids: &[String], off: bool) -> Result<()> {
+    let store = open_store(config)?;
+    let want = !off;
+    let mut unknown = 0;
+    for id in ids {
+        if store.get_entry(id)?.is_none() {
+            eprintln!("No such entry: {id}");
+            unknown += 1;
+            continue;
+        }
+        let changed = store.set_starred(id, want)?;
+        let verb = if want { "Starred" } else { "Unstarred" };
+        println!("{verb} {id}{}", if changed { "" } else { " (already)" });
+    }
+    if unknown > 0 {
+        anyhow::bail!("{unknown} of {} ids do not exist", ids.len());
+    }
+    Ok(())
+}
+
+/// Print one random entry — the CLI half of the `random` endpoint.
+pub fn random(config: &pliny::config::Config) -> Result<()> {
+    let store = open_store(config)?;
+    match store.random_entry()? {
+        Some(e) => {
+            println!("{}", e.title);
+            if !e.source_url.is_empty() {
+                println!("{}", e.source_url);
+            }
+            println!("[{}] {}", e.source_type.as_str(), e.id.0);
+        }
+        None => println!("The knowledge base is empty."),
+    }
+    Ok(())
+}
+
+/// Print entries captured on today's month and day in earlier years.
+pub fn on_this_day(config: &pliny::config::Config) -> Result<()> {
+    let store = open_store(config)?;
+    let entries = store.on_this_day()?;
+    if entries.is_empty() {
+        println!("Nothing from this day in earlier years.");
+        return Ok(());
+    }
+    println!("On this day ({}):", entries.len());
+    for e in entries {
+        println!("  {} [{}] {}", e.title, e.source_type, e.id);
+    }
+    Ok(())
+}

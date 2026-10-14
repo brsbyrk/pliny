@@ -66,15 +66,13 @@ impl Store {
             return Ok(false);
         }
         conn.execute(
-            "INSERT INTO entries (id, source_url, title, content, source_type, tags, created_at, modified_at, author, derived_from, confidence)
-             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?7, ?8, ?9, ?10)",
+            "INSERT INTO entries (id, source_url, title, content, source_type, tags, created_at, modified_at, author)
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?7, ?8)",
             rusqlite::params![
                 entry.id.to_string(), entry.source_url, entry.title, entry.content,
                 entry.source_type.as_str(), serde_json::to_string(&entry.tags)?,
                 entry.created_at.to_rfc3339(),
                 entry.author.as_str(),
-                serde_json::to_string(&entry.derived_from)?,
-                entry.confidence,
             ],
         )?;
         Ok(true)
@@ -85,21 +83,6 @@ impl Store {
         self.conn()
             .query_row("SELECT COUNT(*) FROM entries", [], |r| r.get(0))
             .map_err(Into::into)
-    }
-
-    /// Does an entry with this id exist?
-    ///
-    /// `synthesize` must not be able to cite a source that does not exist. A
-    /// receipt pointing at nothing is worse than no receipt: it looks
-    /// trustworthy. `connect` already refuses a bogus id because the foreign key
-    /// catches it, and an insight's own sources deserve the same guarantee.
-    pub fn exists(&self, id: &str) -> Result<bool> {
-        let conn = self.conn();
-        Ok(conn.query_row(
-            "SELECT COUNT(*) > 0 FROM entries WHERE id = ?1",
-            rusqlite::params![id],
-            |r| r.get(0),
-        )?)
     }
 
     /// Delete an entry by ID. Returns true if it existed.
@@ -129,6 +112,19 @@ impl Store {
             rusqlite::params![dest.to_string_lossy().as_ref()],
         )?;
         Ok(())
+    }
+
+    /// Set the starred flag explicitly. Reports whether anything changed.
+    ///
+    /// `toggle_star` flips, which is right for a click and wrong for a script:
+    /// re-running `pliny star <id>` must not un-star what it just starred.
+    pub fn set_starred(&self, id: &str, starred: bool) -> Result<bool> {
+        let conn = self.conn();
+        let changed = conn.execute(
+            "UPDATE entries SET starred = ?2 WHERE id = ?1 AND starred <> ?2",
+            rusqlite::params![id, starred as i32],
+        )?;
+        Ok(changed > 0)
     }
 
     /// Toggle starred status. Returns new state (true = starred).
@@ -322,14 +318,13 @@ impl Store {
             return Ok(None);
         }
         let mut stmt = conn.prepare(
-            "SELECT id, source_url, title, content, source_type, tags, created_at, author, derived_from, confidence
-             FROM entries ORDER BY RANDOM() LIMIT 1"
+            "SELECT id, source_url, title, content, source_type, tags, created_at, author
+             FROM entries ORDER BY RANDOM() LIMIT 1",
         )?;
         let mut rows = stmt.query_map([], |row| {
             let tags_str: String = row.get(5).unwrap_or_default();
             let created_at: String = row.get(6)?;
             let author_str: String = row.get(7).unwrap_or_default();
-            let derived_str: String = row.get(8).unwrap_or_default();
             Ok(crate::core::Entry {
                 id: crate::core::EntryId(row.get(0)?),
                 source_url: row.get(1)?,
@@ -352,8 +347,6 @@ impl Store {
                     .map(|dt| dt.with_timezone(&chrono::Utc))
                     .unwrap_or_else(|_| chrono::Utc::now()),
                 author: crate::core::Author::from_wire(&author_str),
-                derived_from: serde_json::from_str(&derived_str).unwrap_or_default(),
-                confidence: row.get(9).unwrap_or(1.0),
             })
         })?;
         Ok(rows.next().transpose()?)
@@ -414,6 +407,18 @@ impl Store {
             rusqlite::params![collection_id, entry_id],
         )?;
         Ok(changes > 0)
+    }
+
+    /// Resolve a collection name to its id, case-insensitively.
+    ///
+    /// One implementation, shared by the CLI and the MCP server, so the two
+    /// cannot disagree about what a name means.
+    pub fn collection_id_by_name(&self, name: &str) -> Result<Option<String>> {
+        Ok(self
+            .list_collections()?
+            .into_iter()
+            .find(|(_, n, _)| n.eq_ignore_ascii_case(name))
+            .map(|(id, _, _)| id))
     }
 
     /// Number of starred entries — the built-in Starred collection's size.
@@ -543,51 +548,6 @@ impl Store {
                 starred: row.get::<_, i32>(5)? != 0,
                 snippet: row.get(7)?,
                 tags: serde_json::from_str(&tags_str).unwrap_or_default(),
-            })
-        })?;
-        rows.collect::<Result<Vec<_>, _>>().map_err(Into::into)
-    }
-
-    /// Add a typed connection between two entries.
-    pub fn add_connection(&self, conn: &crate::core::Connection) -> Result<()> {
-        let db = self.conn();
-        db.execute(
-            "INSERT INTO connections (from_id, to_id, kind, author, note, confidence, created_at)
-             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)",
-            rusqlite::params![
-                conn.from.to_string(),
-                conn.to.to_string(),
-                conn.kind.as_str(),
-                conn.author.as_str(),
-                conn.note,
-                conn.confidence,
-                conn.created_at.to_rfc3339(),
-            ],
-        )?;
-        Ok(())
-    }
-
-    /// List connections from or to an entry.
-    pub fn list_connections(&self, entry_id: &str) -> Result<Vec<crate::core::Connection>> {
-        let db = self.conn();
-        let mut stmt = db.prepare(
-            "SELECT from_id, to_id, kind, author, note, confidence, created_at
-             FROM connections WHERE from_id = ?1 OR to_id = ?1
-             ORDER BY created_at DESC",
-        )?;
-        let rows = stmt.query_map(rusqlite::params![entry_id], |row| {
-            let created_at: String = row.get(6)?;
-            Ok(crate::core::Connection {
-                from: crate::core::EntryId(row.get(0)?),
-                to: crate::core::EntryId(row.get(1)?),
-                kind: crate::core::ConnectionKind::from_wire(&row.get::<_, String>(2)?)
-                    .unwrap_or(crate::core::ConnectionKind::References),
-                author: crate::core::Author::from_wire(&row.get::<_, String>(3)?),
-                note: row.get(4)?,
-                confidence: row.get(5)?,
-                created_at: chrono::DateTime::parse_from_rfc3339(&created_at)
-                    .map(|dt| dt.with_timezone(&chrono::Utc))
-                    .unwrap_or_else(|_| chrono::Utc::now()),
             })
         })?;
         rows.collect::<Result<Vec<_>, _>>().map_err(Into::into)
@@ -836,29 +796,6 @@ mod tests {
             store.count().unwrap(),
             1,
             "and must not have stored a second row"
-        );
-    }
-
-    /// `synthesize` refuses to cite a source that does not exist, and this is
-    /// the check it uses. Before it: `derived_from` naming two ids that were
-    /// never ingested was accepted and stored at confidence 0.9 — a receipt for
-    /// a source that is not there.
-    #[test]
-    fn exists_reports_presence_and_absence() {
-        let store = Store::open_in_memory().unwrap();
-        let e = Entry::captured(
-            EntryId("note-1".into()),
-            String::new(),
-            "T".into(),
-            "body".into(),
-            SourceType::Note,
-            Vec::new(),
-        );
-        store.insert(&e).unwrap();
-        assert!(store.exists("note-1").unwrap(), "a stored id must be found");
-        assert!(
-            !store.exists("never-ingested").unwrap(),
-            "a phantom id must not"
         );
     }
 

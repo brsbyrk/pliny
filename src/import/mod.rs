@@ -547,8 +547,6 @@ pub async fn ingest_file(
                     tags: link.tags.clone(),
                     created_at: link.created_at.unwrap_or_else(chrono::Utc::now),
                     author: crate::core::Author::Human,
-                    derived_from: Vec::new(),
-                    confidence: 1.0,
                 };
                 match crate::store::store_entry(store, embedder, &entry) {
                     Ok(true) => stats.imported += 1,
