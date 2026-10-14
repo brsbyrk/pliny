@@ -17,7 +17,7 @@ const PROTOCOL_VERSION: &str = "2024-11-05";
 
 /// Entry point — open the store, load the embedder, run the stdio loop.
 pub fn run(config: &crate::config::Config) -> Result<()> {
-    let db_path = config.data_dir.join("pliny.db");
+    let db_path = crate::config::db_path(&config.data_dir);
     let store = Arc::new(Store::open(&db_path)?);
 
     // Same single decision point as the server and the CLI: never rank by

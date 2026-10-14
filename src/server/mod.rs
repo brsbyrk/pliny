@@ -74,7 +74,7 @@ fn internal_error(e: impl std::fmt::Display) -> StatusCode {
 
 /// Start the server.
 pub async fn serve(config: &Config) -> Result<()> {
-    let db_path = config.data_dir.join("pliny.db");
+    let db_path = crate::config::db_path(&config.data_dir);
     let store = Arc::new(Store::open(&db_path)?);
     let count = store.count().unwrap_or(0);
     tracing::info!("Database: {} entries", count);
@@ -738,17 +738,17 @@ async fn sync_backup(
         .map_err(internal_error)?
         .ok_or(StatusCode::PRECONDITION_FAILED)?;
 
-    // Consistent snapshot (safe while the DB is open).
-    let snapshot = state.data_dir.join("backup-snapshot.tmp");
-    state
-        .store
-        .backup_snapshot(&snapshot)
-        .map_err(internal_error)?;
-
-    let result = crate::backup::backup(&sync, &body.password, &snapshot).await;
-    std::fs::remove_file(&snapshot).ok();
-
-    result.map_err(internal_error)?;
+    // No staging step: `backup` asks SQLite for a consistent snapshot itself, so
+    // it is safe while the server holds the database. Staging one here was the
+    // only reason this path differed from the CLI's, and it made a second copy
+    // of the whole database on every upload.
+    crate::backup::backup(
+        &sync,
+        &body.password,
+        &crate::config::db_path(&state.data_dir),
+    )
+    .await
+    .map_err(internal_error)?;
     Ok(Json(serde_json::json!({ "backed_up": true })))
 }
 
@@ -761,7 +761,7 @@ async fn sync_restore(
         .map_err(internal_error)?
         .ok_or(StatusCode::PRECONDITION_FAILED)?;
 
-    let db_path = state.data_dir.join("pliny.db");
+    let db_path = crate::config::db_path(&state.data_dir);
     crate::backup::restore(&sync, &body.password, &db_path)
         .await
         .map_err(internal_error)?;

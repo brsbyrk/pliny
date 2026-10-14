@@ -21,10 +21,11 @@ pub struct Store {
 /// commit still in the write-ahead log. `VACUUM INTO` runs inside a read
 /// transaction and includes them, and is safe while other connections write.
 ///
-/// ONE implementation, used by both backup paths — the dashboard's
-/// (`Store::backup_snapshot`) and the CLI's (`backup::backup`) — so the two
-/// cannot drift apart. They had: the dashboard was correct while the CLI read
-/// the file directly and silently lost recent entries.
+/// ONE implementation: `backup::backup` calls it directly, and
+/// `Store::backup_snapshot` exposes it to callers that already hold a store.
+/// The two backup paths could not drift apart if they wanted to — and they had:
+/// the dashboard staged a snapshot correctly while the CLI read the database
+/// file itself and silently lost recent entries.
 ///
 /// `VACUUM INTO` refuses an existing target, so the destination is removed first.
 pub(crate) fn vacuum_into(conn: &rusqlite::Connection, dest: &Path) -> Result<()> {
@@ -126,6 +127,10 @@ impl Store {
 
     /// Write a consistent snapshot of the database to `dest` (safe while the
     /// DB is open for writes — unlike reading the raw file in WAL mode).
+    /// Write a consistent snapshot of the open database to `dest`.
+    ///
+    /// The store-side wrapper around [`vacuum_into`]; `backup::backup` calls
+    /// that directly, because it has a path rather than a store.
     pub fn backup_snapshot(&self, dest: &std::path::Path) -> Result<()> {
         vacuum_into(&self.conn(), dest)
     }

@@ -4,7 +4,7 @@ use anyhow::{Context, Result};
 
 /// Re-embed every entry (rebuilds semantic search after a schema or model change).
 pub fn reindex(config: &pliny::config::Config) -> Result<()> {
-    let db_path = config.data_dir.join("pliny.db");
+    let db_path = pliny::config::db_path(&config.data_dir);
     let store = pliny::store::Store::open(&db_path)?;
     let embedder =
         load_embedder().context("embedding model not found — run `pliny setup` first")?;
@@ -67,7 +67,7 @@ pub async fn ingest(config: &pliny::config::Config, url: &str) -> Result<()> {
         }
     };
 
-    let db_path = config.data_dir.join("pliny.db");
+    let db_path = pliny::config::db_path(&config.data_dir);
     let store = pliny::store::Store::open(&db_path)?;
     let embedder = load_embedder_for(&store);
 
@@ -89,7 +89,7 @@ pub async fn ingest(config: &pliny::config::Config, url: &str) -> Result<()> {
 
 /// Search the knowledge base.
 pub async fn search(config: &pliny::config::Config, query: &str) -> Result<()> {
-    let db_path = config.data_dir.join("pliny.db");
+    let db_path = pliny::config::db_path(&config.data_dir);
     let store = pliny::store::Store::open(&db_path)?;
 
     // Same hybrid path as the dashboard and MCP: fuse FTS5 with vector
@@ -118,7 +118,7 @@ pub async fn search(config: &pliny::config::Config, query: &str) -> Result<()> {
 
 /// Monitor RSS/Atom feeds.
 pub async fn rss(config: &pliny::config::Config, file: &str) -> Result<()> {
-    let db_path = config.data_dir.join("pliny.db");
+    let db_path = pliny::config::db_path(&config.data_dir);
     let store = pliny::store::Store::open(&db_path)?;
 
     let monitor = pliny::feed::FeedMonitor::from_file(
@@ -132,7 +132,7 @@ pub async fn rss(config: &pliny::config::Config, file: &str) -> Result<()> {
 
 /// Show knowledge base statistics.
 pub async fn stats(config: &pliny::config::Config) -> Result<()> {
-    let db_path = config.data_dir.join("pliny.db");
+    let db_path = pliny::config::db_path(&config.data_dir);
     let store = pliny::store::Store::open(&db_path)?;
 
     let s = store.stats()?;
@@ -182,7 +182,7 @@ pub async fn export_entries(
     collection: Option<&str>,
     output_file: Option<&str>,
 ) -> Result<()> {
-    let db_path = config.data_dir.join("pliny.db");
+    let db_path = pliny::config::db_path(&config.data_dir);
     let store = pliny::store::Store::open(&db_path)?;
 
     // Get entries
@@ -308,7 +308,7 @@ pub async fn import_file(config: &pliny::config::Config, path: &str, dry_run: bo
         return Ok(());
     }
 
-    let db_path = config.data_dir.join("pliny.db");
+    let db_path = pliny::config::db_path(&config.data_dir);
     let store = pliny::store::Store::open(&db_path)?;
 
     println!("Importing from: {path}");
@@ -381,7 +381,7 @@ pub async fn note(
         Vec::new(),
     );
 
-    let db_path = config.data_dir.join("pliny.db");
+    let db_path = pliny::config::db_path(&config.data_dir);
     let store = pliny::store::Store::open(&db_path)?;
     let embedder = load_embedder_for(&store);
 
@@ -423,7 +423,7 @@ pub async fn account_setup(
 pub async fn backup(config: &pliny::config::Config, password: &str) -> Result<()> {
     let sync = pliny::backup::load_config(&config.data_dir)?
         .context("no sync account configured — run `pliny account` first")?;
-    let db_path = config.data_dir.join("pliny.db");
+    let db_path = pliny::config::db_path(&config.data_dir);
     pliny::backup::backup(&sync, password, &db_path).await?;
     println!("Backup uploaded to {}", sync.server_url);
     Ok(())
@@ -433,7 +433,7 @@ pub async fn backup(config: &pliny::config::Config, password: &str) -> Result<()
 pub async fn restore(config: &pliny::config::Config, password: &str) -> Result<()> {
     let sync = pliny::backup::load_config(&config.data_dir)?
         .context("no sync account configured — run `pliny account` first")?;
-    let db_path = config.data_dir.join("pliny.db");
+    let db_path = pliny::config::db_path(&config.data_dir);
     pliny::backup::restore(&sync, password, &db_path).await?;
     println!("Restored latest backup from {}", sync.server_url);
     Ok(())
@@ -441,7 +441,7 @@ pub async fn restore(config: &pliny::config::Config, password: &str) -> Result<(
 
 /// Open the store for a CLI command.
 fn open_store(config: &pliny::config::Config) -> Result<pliny::store::Store> {
-    pliny::store::Store::open(&config.data_dir.join("pliny.db"))
+    pliny::store::Store::open(&pliny::config::db_path(&config.data_dir))
 }
 
 /// Resolve a collection name to its id, or fail with the name the user typed.

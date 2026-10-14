@@ -46,6 +46,16 @@ impl Config {
     }
 }
 
+/// The database file inside a data directory.
+///
+/// This filename was written out at thirteen call sites across the server, the
+/// MCP server and the CLI. One of them drifting produces the failure the
+/// self-hosting notes warn about: the CLI silently creating a second, empty
+/// database while the service keeps writing to the first.
+pub fn db_path(data_dir: &std::path::Path) -> PathBuf {
+    data_dir.join("pliny.db")
+}
+
 /// Resolve the model directory from env or default.
 pub fn model_dir() -> Option<PathBuf> {
     let path = std::env::var("PLINY_MODEL_DIR")
