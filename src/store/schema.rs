@@ -24,6 +24,7 @@ CREATE TABLE IF NOT EXISTS entries (
     auto_tags    TEXT,
     starred      INTEGER NOT NULL DEFAULT 0,
     archived     INTEGER NOT NULL DEFAULT 0,
+    loved        INTEGER NOT NULL DEFAULT 0,
     author       TEXT NOT NULL DEFAULT 'human',
     derived_from TEXT NOT NULL DEFAULT '[]',
     confidence   REAL NOT NULL DEFAULT 1.0,
@@ -125,6 +126,20 @@ fn run_migrations(conn: &Connection) -> Result<()> {
             [],
         )?;
     }
+    if !cols.iter().any(|c| c == "loved") {
+        conn.execute(
+            "ALTER TABLE entries ADD COLUMN loved INTEGER NOT NULL DEFAULT 0",
+            [],
+        )?;
+    }
+
+    // The `loved` index is created HERE, not in SCHEMA_SQL: SCHEMA_SQL runs
+    // BEFORE this migration, so on a database that predates the column an index
+    // on `loved` fails with "no such column" and the whole open errors out.
+    conn.execute(
+        "CREATE INDEX IF NOT EXISTS idx_entries_loved ON entries(loved) WHERE loved = 1",
+        [],
+    )?;
 
     // Databases created before embeddings became a plain table carry a `vec0`
     // virtual table. Its contents are unreadable now (the C extension is gone),

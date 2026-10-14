@@ -169,6 +169,17 @@ impl McpServer {
                     }
                 },
                 {
+                    "name": "love",
+                    "description": "Toggle the loved (favourite) flag on an entry — separate from the starred flag.",
+                    "inputSchema": {
+                        "type": "object",
+                        "properties": {
+                            "id": { "type": "string", "description": "Entry ID" }
+                        },
+                        "required": ["id"]
+                    }
+                },
+                {
                     "name": "connect",
                     "description": "Create a typed connection between two entries (supports/contradicts/references/derived_from).",
                     "inputSchema": {
@@ -225,6 +236,7 @@ impl McpServer {
             "ingest" => self.tool_ingest(&args),
             "note" => self.tool_note(&args),
             "get_entry" => self.tool_get_entry(&args),
+            "love" => self.tool_love(&args),
             "connect" => self.tool_connect(&args),
             "list_connections" => self.tool_list_connections(&args),
             "synthesize" => self.tool_synthesize(&args),
@@ -266,8 +278,9 @@ impl McpServer {
         let mut out = String::new();
         for (i, r) in results.iter().enumerate() {
             out.push_str(&format!(
-                "{}. {} [{}]\n   {}\n   id: {}\n",
+                "{}. {}{} [{}]\n   {}\n   id: {}\n",
                 i + 1,
+                if r.loved { "♥ " } else { "" },
                 r.title,
                 r.source_type,
                 r.snippet,
@@ -344,11 +357,13 @@ impl McpServer {
             .ok_or("id required")?;
         match self.store.get_entry(id).map_err(|e| e.to_string())? {
             Some(entry) => {
+                let loved = self.store.is_loved(id).unwrap_or(false);
                 let mut out = format!(
-                    "Title: {}\nAuthor: {}\nConfidence: {}\n\n{}\n",
+                    "Title: {}\nAuthor: {}\nConfidence: {}\nLoved: {}\n\n{}\n",
                     entry.title,
                     entry.author.as_str(),
                     entry.confidence,
+                    if loved { "yes" } else { "no" },
                     entry.content
                 );
                 if !entry.derived_from.is_empty() {
@@ -358,6 +373,25 @@ impl McpServer {
                     ));
                 }
                 Ok(out)
+            }
+            None => Ok(format!("Entry not found: {id}")),
+        }
+    }
+
+    /// Toggle an entry's loved flag. Reports the new state, or that the id is unknown.
+    fn tool_love(&self, args: &Value) -> Result<String, String> {
+        let id = args
+            .get("id")
+            .and_then(|i| i.as_str())
+            .ok_or("id required")?;
+        match self.store.get_entry(id).map_err(|e| e.to_string())? {
+            Some(entry) => {
+                let loved = self.store.toggle_love(id).map_err(|e| e.to_string())?;
+                Ok(format!(
+                    "{}: {} [id: {id}]",
+                    if loved { "Loved" } else { "Unloved" },
+                    entry.title
+                ))
             }
             None => Ok(format!("Entry not found: {id}")),
         }

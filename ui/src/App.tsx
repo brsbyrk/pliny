@@ -17,6 +17,7 @@ interface Entry {
   snippet: string;
   tags?: string[];
   starred: boolean;
+  loved?: boolean;
   author?: string;
   derived_from?: string[];
   confidence?: number;
@@ -35,7 +36,7 @@ interface Stats { total_entries: number; }
 
 const API = '';
 const PER_PAGE = 24;
-const SOURCE_TYPES = ['all', 'web', 'x', 'youtube', 'github', 'reddit', 'note', 'starred'] as const;
+const SOURCE_TYPES = ['all', 'web', 'x', 'youtube', 'github', 'reddit', 'note', 'starred', 'loved'] as const;
 type SourceFilter = (typeof SOURCE_TYPES)[number];
 type Theme = 'dark' | 'light';
 
@@ -227,6 +228,17 @@ export default function App() {
     } catch { /* */ }
   };
 
+  const doToggleLove = async (id: string) => {
+    try {
+      const r = await fetch(`${API}/api/entry/${id}/love`, { method: 'POST' });
+      if (r.ok) {
+        const d = await r.json();
+        setEntries(prev => prev.map(e => e.id === id ? { ...e, loved: d.loved } : e));
+        if (detail?.id === id) setDetail(prev => prev ? { ...prev, loved: d.loved } : prev);
+      }
+    } catch { /* */ }
+  };
+
 
   const doCapture = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -366,7 +378,15 @@ export default function App() {
     } catch { /* */ }
   };
 
-  const filtered = sourceFilter === 'all' ? entries : entries.filter(e => e.source_type === sourceFilter);
+  // 'starred' and 'loved' are flags, not source types. Filtering them by
+  // source_type matched nothing, which left the starred chip dead.
+  const filtered = sourceFilter === 'all'
+    ? entries
+    : sourceFilter === 'starred'
+      ? entries.filter(e => e.starred)
+      : sourceFilter === 'loved'
+        ? entries.filter(e => e.loved)
+        : entries.filter(e => e.source_type === sourceFilter);
 
   // Keyboard shortcuts
   useEffect(() => {
@@ -480,7 +500,7 @@ export default function App() {
             className="cursor-pointer select-none"
             onClick={() => { setSourceFilter(t); setPage(1); }}
           >
-            {t === 'all' ? 'All' : SRC_LABELS[t] || t}
+            {t === 'all' ? 'All' : t === 'starred' ? '★ starred' : t === 'loved' ? '♥ loved' : SRC_LABELS[t] || t}
           </Badge>
         ))}
       </div>
@@ -572,6 +592,13 @@ export default function App() {
                     ★
                   </button>
                   <button
+                    onClick={(e) => { e.stopPropagation(); doToggleLove(entry.id); }}
+                    className={`shrink-0 mt-0.5 text-sm hover:scale-110 transition-transform ${entry.loved ? 'text-rose-500' : 'text-muted-foreground/30'}`}
+                    title={entry.loved ? 'Remove love' : 'Love'}
+                  >
+                    {entry.loved ? '♥' : '♡'}
+                  </button>
+                  <button
                     onClick={(e) => { e.stopPropagation(); openCollections(entry.id); }}
                     className="shrink-0 mt-0.5 text-xs text-muted-foreground/25 hover:text-muted-foreground transition-colors"
                     title="Add to collection"
@@ -630,6 +657,12 @@ export default function App() {
                 )}
               </DialogHeader>
               <div className="flex gap-2 px-6 pb-4 border-b">
+                <Button variant="ghost" size="sm"
+                  className={`text-xs h-7 px-2 ${detail.loved ? 'text-rose-500 hover:text-rose-500' : 'text-muted-foreground'}`}
+                  onClick={() => doToggleLove(detail.id)}
+                  title={detail.loved ? 'Remove love' : 'Love'}>
+                  {detail.loved ? '♥ Loved' : '♡ Love'}
+                </Button>
                 <Button variant="ghost" size="sm" className="text-xs h-7 px-2"
                   onClick={() => { setEditing(true); setEditTitle(detail.title); setEditContent(detailContent || ''); }}>
                   ✏️ Edit
@@ -649,8 +682,8 @@ export default function App() {
               </div>
               <div className="flex-1 min-h-0 grid md:grid-cols-[minmax(0,1fr)_340px]">
               <div className="overflow-y-auto px-6 py-5">
-              <div className="mx-auto max-w-3xl space-y-3">
-                <div className="flex flex-wrap gap-2 items-center text-xs text-muted-foreground pb-3 border-b">
+              <div className="mx-auto max-w-3xl">
+                <div className="flex flex-wrap gap-2 items-center text-xs text-muted-foreground pb-4 border-b">
                   <Badge variant="outline" className="text-[10px]">
                     {SRC_LABELS[detail.source_type] || detail.source_type}
                   </Badge>
@@ -666,7 +699,7 @@ export default function App() {
                   )}
                   <span>{timeAgo(detail.created_at)}</span>
                 </div>
-                <div className="text-sm leading-relaxed text-foreground/80 break-words">
+                <div className="py-5 text-sm leading-relaxed text-foreground/80 break-words">
                   {editing ? (
                     <div className="flex flex-col gap-2">
                       <Input value={editTitle} onChange={e => setEditTitle(e.target.value)} placeholder="Title" />
@@ -719,7 +752,7 @@ export default function App() {
               </div>
               <aside className="overflow-y-auto border-t md:border-t-0 md:border-l px-6 py-5 bg-muted/20">
               {(detail.derived_from?.length ?? 0) > 0 && (
-                <div className="mb-5">
+                <div className="pb-4 mb-4 border-b border-border/60 last:border-b-0 last:pb-0 last:mb-0">
                   <h4 className="text-xs font-medium text-muted-foreground mb-2">Provenance</h4>
                   <div className="flex flex-col gap-1.5">
                     {detail.derived_from!.map((src, i) => (
@@ -732,7 +765,7 @@ export default function App() {
                 </div>
               )}
               {connections.length > 0 && (
-                <div className="mb-5">
+                <div className="pb-4 mb-4 border-b border-border/60 last:border-b-0 last:pb-0 last:mb-0">
                   <h4 className="text-xs font-medium text-muted-foreground mb-2">Connections</h4>
                   <div className="flex flex-col gap-1.5">
                     {connections.map((c, i) => {
@@ -755,7 +788,7 @@ export default function App() {
                 </div>
               )}
               {related && related.length > 0 && (
-                <div className="mb-5">
+                <div className="pb-4 mb-4 border-b border-border/60 last:border-b-0 last:pb-0 last:mb-0">
                   <h4 className="text-xs font-medium text-muted-foreground mb-2">Related</h4>
                   <div className="flex flex-col gap-1.5">
                     {related.map(r => (
