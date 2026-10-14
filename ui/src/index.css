@@ -16,56 +16,81 @@
   --color-border: var(--border);
   --color-input: var(--input);
   --color-ring: var(--ring);
-  --radius-sm: 0.375rem;
-  --radius-md: 0.5rem;
-  --radius-lg: 0.75rem;
+  --radius-sm: 0.25rem;
+  --radius-md: 0.375rem;
+  --radius-lg: 0.5rem;
   --font-sans: 'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', system-ui, sans-serif;
   --font-mono: 'JetBrains Mono', 'SF Mono', ui-monospace, monospace;
 }
 
+/*
+ * Palette and type follow Linear: a near-black canvas, surfaces stepped by
+ * background luminance rather than drop shadows, whisper-thin translucent
+ * borders, and a SINGLE indigo-violet accent. Everything else is achromatic.
+ */
 :root {
   --background: #08090a;
-  --foreground: #e6edf3;
-  --card: #141517;
-  --card-foreground: #e6edf3;
-  --primary: #58a6ff;
+  --foreground: #f7f8f8;
+  --card: #0f1011;
+  --card-foreground: #f7f8f8;
+  --primary: #7170ff;
   --primary-foreground: #ffffff;
-  --muted: #1b1e22;
-  --muted-foreground: #8b949e;
-  --accent: #1b1e22;
-  --accent-foreground: #e6edf3;
+  --muted: #191a1b;
+  --muted-foreground: #8a8f98;
+  --accent: rgba(255, 255, 255, 0.045);
+  --accent-foreground: #f7f8f8;
   --border: rgba(255, 255, 255, 0.08);
-  --input: #0f1113;
-  --ring: rgba(88, 166, 255, 0.3);
+  --input: rgba(255, 255, 255, 0.03);
+  --ring: rgba(113, 112, 255, 0.45);
 }
 
 [data-theme="light"] {
-  --background: #fbfbfb;
-  --foreground: #1a1a1e;
+  --background: #fcfcfc;
+  --foreground: #17181a;
   --card: #ffffff;
-  --card-foreground: #1a1a1e;
-  --primary: #0066e0;
+  --card-foreground: #17181a;
+  --primary: #5e6ad2;
   --primary-foreground: #ffffff;
-  --muted: #f3f3f5;
-  --muted-foreground: #555561;
-  --accent: #f3f3f5;
-  --accent-foreground: #1a1a1e;
-  --border: rgba(0, 0, 0, 0.10);
-  --input: #f3f3f5;
-  --ring: rgba(0, 102, 224, 0.3);
+  --muted: #f3f4f5;
+  --muted-foreground: #6b7076;
+  --accent: rgba(0, 0, 0, 0.035);
+  --accent-foreground: #17181a;
+  --border: rgba(0, 0, 0, 0.09);
+  --input: rgba(0, 0, 0, 0.02);
+  --ring: rgba(94, 106, 210, 0.35);
 }
 
 * {
   border-color: var(--border);
 }
 
+html { color-scheme: dark; }
+[data-theme="light"] { color-scheme: light; }
+
 body {
   background-color: var(--background);
   color: var(--foreground);
   font-family: var(--font-sans);
+  /* Linear's typeface identity: geometric alternates + single-story 'a'. */
+  font-feature-settings: "cv01", "ss03";
   -webkit-font-smoothing: antialiased;
-  transition: background-color 0.3s ease, color 0.3s ease;
+  text-rendering: optimizeLegibility;
+  transition: background-color 0.2s ease, color 0.2s ease;
 }
+
+::selection { background: rgba(113, 112, 255, 0.3); }
+
+/* Thin, achromatic scrollbars so the chrome stays quiet. */
+* { scrollbar-width: thin; scrollbar-color: rgba(255, 255, 255, 0.12) transparent; }
+*::-webkit-scrollbar { width: 10px; height: 10px; }
+*::-webkit-scrollbar-thumb {
+  background: rgba(255, 255, 255, 0.12);
+  border: 3px solid transparent;
+  background-clip: content-box;
+  border-radius: 9999px;
+}
+*::-webkit-scrollbar-thumb:hover { background-color: rgba(255, 255, 255, 0.22); }
+*::-webkit-scrollbar-track { background: transparent; }
 
 /* Animations for shadcn */
 @keyframes fade-in {
@@ -74,47 +99,52 @@ body {
 }
 
 @keyframes modal-in {
-  from { opacity: 0; transform: translateY(8px) scale(0.98); }
+  from { opacity: 0; transform: translateY(8px) scale(0.985); }
   to { opacity: 1; transform: translateY(0) scale(1); }
 }
 
-.animate-fade-in { animation: fade-in 0.2s ease; }
-.animate-modal-in { animation: modal-in 0.15s ease; }
+.animate-fade-in { animation: fade-in 0.18s ease; }
+.animate-modal-in { animation: modal-in 0.14s ease; }
 
 /* Rendered Markdown/HTML content in the entry detail dialog.
    Scoped to .content-rendered so it never leaks into the app chrome. */
 .content-rendered { line-height: 1.65; }
-.content-rendered > * + * { margin-top: 0.75rem; }
+.content-rendered > * + * { margin-top: 0.85rem; }
 .content-rendered h1,
 .content-rendered h2,
 .content-rendered h3,
 .content-rendered h4 {
-  font-weight: 600;
+  font-weight: 590;
   line-height: 1.3;
-  margin-top: 1.5rem;
+  margin-top: 1.6rem;
   color: var(--foreground);
 }
-.content-rendered h1 { font-size: 1.4rem; border-bottom: 1px solid var(--border); padding-bottom: 0.3rem; }
-.content-rendered h2 { font-size: 1.2rem; border-bottom: 1px solid var(--border); padding-bottom: 0.25rem; }
-.content-rendered h3 { font-size: 1.05rem; }
+.content-rendered h1 { font-size: 1.35rem; border-bottom: 1px solid var(--border); padding-bottom: 0.35rem; }
+.content-rendered h2 { font-size: 1.15rem; border-bottom: 1px solid var(--border); padding-bottom: 0.3rem; }
+.content-rendered h3 { font-size: 1rem; }
 .content-rendered a { color: var(--primary); text-decoration: none; }
 .content-rendered a:hover { text-decoration: underline; }
 .content-rendered ul { list-style: disc; padding-left: 1.4rem; }
 .content-rendered ol { list-style: decimal; padding-left: 1.4rem; }
-.content-rendered li { margin-top: 0.25rem; }
+.content-rendered li { margin-top: 0.3rem; }
 .content-rendered code {
   font-family: var(--font-mono);
   font-size: 0.85em;
   background: var(--muted);
-  padding: 0.15em 0.4em;
+  padding: 0.12em 0.4em;
   border-radius: 0.3rem;
 }
 .content-rendered pre { background: var(--muted); padding: 0.9rem 1rem; border-radius: 0.5rem; overflow-x: auto; }
 .content-rendered pre code { background: none; padding: 0; font-size: 0.82em; }
-.content-rendered blockquote { border-left: 3px solid var(--border); padding-left: 1rem; color: var(--muted-foreground); }
+.content-rendered blockquote { border-left: 2px solid var(--border); padding-left: 1rem; color: var(--muted-foreground); }
 .content-rendered table { border-collapse: collapse; width: 100%; font-size: 0.9em; display: block; overflow-x: auto; }
 .content-rendered th,
 .content-rendered td { border: 1px solid var(--border); padding: 0.4rem 0.6rem; text-align: left; }
-.content-rendered th { background: var(--muted); font-weight: 600; }
+.content-rendered th { background: var(--muted); font-weight: 590; }
 .content-rendered img { max-width: 100%; height: auto; border-radius: 0.4rem; }
 .content-rendered hr { border: 0; border-top: 1px solid var(--border); }
+
+@media (prefers-reduced-motion: reduce) {
+  .animate-fade-in, .animate-modal-in { animation: none; }
+  * { transition-duration: 0.01ms !important; }
+}

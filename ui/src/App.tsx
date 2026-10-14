@@ -1,8 +1,6 @@
 import { useState, useEffect, useCallback, useRef } from 'react';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
-import { Card, CardContent } from '@/components/ui/card';
-import { Badge } from '@/components/ui/badge';
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from '@/components/ui/dialog';
 import { Skeleton } from '@/components/ui/skeleton';
 import { ContentBody } from '@/components/ContentBody';
@@ -414,6 +412,10 @@ export default function App() {
         ? entries.filter(e => e.loved)
         : entries.filter(e => e.source_type === sourceFilter);
 
+  // The sidebar only earns its column when it has something to show — an empty
+  // 280px strip next to the prose is the worst of both widths.
+  const hasSidebar = !!detail && ((detail.derived_from?.length ?? 0) > 0 || connections.length > 0 || (related?.length ?? 0) > 0);
+
   // Keyboard shortcuts
   useEffect(() => {
     const h = (e: KeyboardEvent) => {
@@ -428,30 +430,31 @@ export default function App() {
   }, []);
 
   return (
-    <div className="max-w-3xl mx-auto px-5 py-5 pb-20">
+    <div className="max-w-[860px] mx-auto px-6 py-5 pb-24">
       {/* Header */}
-      <header className="flex items-center justify-between pb-3 mb-4 border-b">
-        <div className="flex items-baseline gap-3">
-          <h1 className="font-mono text-lg font-semibold tracking-tight text-primary">Pliny</h1>
+      <header className="flex items-center justify-between h-11 mb-6">
+        <div className="flex items-baseline gap-2.5">
+          <h1 className="font-mono text-[13px] font-medium tracking-tight text-foreground">pliny</h1>
           {stats != null && (
-            <span className="text-xs text-muted-foreground tabular-nums">
+            <span className="text-[11px] text-muted-foreground tabular-nums">
               {stats.total_entries} {stats.total_entries === 1 ? 'entry' : 'entries'}
             </span>
           )}
         </div>
         <div className="flex gap-2">
-          <Button variant="default" size="sm" onClick={() => { setCaptureOpen(!captureOpen); setNoteOpen(false); }}>
+          <Button size="sm" className="h-7 px-2.5 text-xs gap-1.5" onClick={() => { setCaptureOpen(!captureOpen); setNoteOpen(false); }}>
             {captureOpen ? <X className="h-3.5 w-3.5" /> : <Plus className="h-3.5 w-3.5" />}
-            {captureOpen ? '' : 'Capture'}
+            Capture
           </Button>
-          <Button variant="outline" size="sm" onClick={() => { setNoteOpen(!noteOpen); setCaptureOpen(false); }}>
-            {noteOpen ? <X className="h-3.5 w-3.5" /> : 'Note'}
+          <Button variant="ghost" size="sm" className="h-7 px-2.5 text-xs" onClick={() => { setNoteOpen(!noteOpen); setCaptureOpen(false); }}>
+            Note
           </Button>
-          <Button variant="ghost" size="icon" onClick={openSync} title="Backup & sync">
+          <div className="w-px h-4 bg-border mx-1" />
+          <Button variant="ghost" size="icon" className="h-7 w-7" onClick={openSync} title="Backup & sync">
             <Cloud className="h-4 w-4" />
           </Button>
           <Button
-            variant="ghost" size="icon"
+            variant="ghost" size="icon" className="h-7 w-7"
             onClick={() => {
               localStorage.removeItem('pliny-theme');
               setTheme(t => t === 'dark' ? 'light' : 'dark');
@@ -498,70 +501,64 @@ export default function App() {
         </form>
       )}
 
-      {/* Search */}
-      <form onSubmit={doSearch} className="mb-3">
-        <div className="relative">
-          <Search className="absolute left-3 top-1/2 -translate-y-1/2 h-4 w-4 text-muted-foreground pointer-events-none" />
+      {/* Toolbar: search + month */}
+      <div className="flex items-center gap-3 mb-3">
+        <form onSubmit={doSearch} className="relative flex-1">
+          <Search className="absolute left-2.5 top-1/2 -translate-y-1/2 h-3.5 w-3.5 text-muted-foreground pointer-events-none" />
           <Input
             ref={searchRef}
             type="text"
             value={query}
             onChange={e => onQueryChange(e.target.value)}
-            placeholder="Search your knowledge..."
-            className="pl-9 pr-16"
+            placeholder="Search your knowledge"
+            className="pl-8 h-8 text-[13px]"
             autoFocus
           />
-          <kbd className="absolute right-3 top-1/2 -translate-y-1/2 text-[10px] text-muted-foreground/40 pointer-events-none hidden sm:inline">
+          <kbd className="absolute right-2.5 top-1/2 -translate-y-1/2 text-[10px] text-muted-foreground/50 pointer-events-none hidden sm:inline font-mono">
             /
           </kbd>
-        </div>
-      </form>
-
-      {/* Source filters */}
-      <div className="flex gap-1.5 mb-5 flex-wrap">
-        {SOURCE_TYPES.map(t => (
-          <Badge
-            key={t}
-            variant={sourceFilter === t ? 'default' : 'outline'}
-            className="cursor-pointer select-none"
-            onClick={() => { setSourceFilter(t); setPage(1); }}
-          >
-            {t === 'all' ? 'All'
-              : t === 'starred' ? <span className="inline-flex items-center gap-1"><Star className="h-3 w-3" />starred</span>
-              : t === 'loved' ? <span className="inline-flex items-center gap-1"><Heart className="h-3 w-3" />loved</span>
-              : SRC_LABELS[t] || t}
-          </Badge>
-        ))}
-      </div>
-
-      {/* Month browser */}
-      <div className="flex items-center justify-center gap-2 mb-5">
+        </form>
         {month ? (
-          <>
-            <Button variant="ghost" size="icon" className="h-7 w-7" onClick={() => shiftMonth(-1)}><ChevronLeft className="h-4 w-4" /></Button>
-            <span className="text-xs font-medium text-muted-foreground tabular-nums min-w-[130px] text-center">
-              {fmtMonth(month)}
-            </span>
-            <Button variant="ghost" size="icon" className="h-7 w-7" onClick={() => shiftMonth(1)}><ChevronRight className="h-4 w-4" /></Button>
-            <Button variant="ghost" size="sm" className="text-[10px] text-muted-foreground ml-2"
-              onClick={() => setMonth(null)}>All time</Button>
-          </>
+          <div className="flex items-center shrink-0">
+            <Button variant="ghost" size="icon" className="h-7 w-7" onClick={() => shiftMonth(-1)}><ChevronLeft className="h-3.5 w-3.5" /></Button>
+            <span className="text-[12px] text-muted-foreground tabular-nums min-w-[104px] text-center">{fmtMonth(month)}</span>
+            <Button variant="ghost" size="icon" className="h-7 w-7" onClick={() => shiftMonth(1)}><ChevronRight className="h-3.5 w-3.5" /></Button>
+            <Button variant="ghost" size="sm" className="h-7 px-2 text-[11px] text-muted-foreground" onClick={() => setMonth(null)}>All time</Button>
+          </div>
         ) : (
-          <Button variant="ghost" size="sm" className="text-xs text-muted-foreground"
+          <Button variant="ghost" size="sm" className="h-7 px-2 text-[12px] text-muted-foreground gap-1 shrink-0"
             onClick={() => {
               const now = new Date();
               setMonth(`${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}`);
             }}>
-            <span className="inline-flex items-center gap-1">Browse by month <ChevronRight className="h-3 w-3" /></span>
+            Browse by month <ChevronRight className="h-3 w-3" />
           </Button>
         )}
+      </div>
+
+      {/* Filter pills */}
+      <div className="flex items-center gap-1 mb-4 flex-wrap">
+        {SOURCE_TYPES.map(t => (
+          <button
+            key={t}
+            onClick={() => { setSourceFilter(t); setPage(1); }}
+            className={`inline-flex items-center gap-1 h-6 px-2 rounded-full text-[11px] font-medium transition-colors ${
+              sourceFilter === t ? 'bg-foreground/[0.09] text-foreground' : 'text-muted-foreground hover:text-foreground hover:bg-accent'
+            }`}
+          >
+            {t === 'all' ? 'All'
+              : t === 'starred' ? <><Star className="h-3 w-3" />starred</>
+              : t === 'loved' ? <><Heart className="h-3 w-3" />loved</>
+              : SRC_LABELS[t] || t}
+          </button>
+        ))}
       </div>
 
       {/* Content */}
       {loading ? (
         <div className="flex flex-col gap-2">
           {Array.from({ length: 5 }).map((_, i) => (
-            <Skeleton key={i} className="h-[72px] w-full rounded-lg" />
+            <Skeleton key={i} className="h-14 w-full rounded-md" />
           ))}
         </div>
       ) : filtered.length === 0 ? (
@@ -586,63 +583,56 @@ export default function App() {
         </div>
       ) : (
         <>
-          <div className="flex flex-col gap-2">
+          <div className="flex flex-col -mx-2.5">
             {filtered.map(entry => (
-              <Card
+              <div
                 key={entry.id}
-                className="cursor-pointer transition-colors animate-fade-in hover:bg-accent/40"
                 onClick={() => openDetail(entry)}
+                className="grid grid-cols-[3.5rem_minmax(0,1fr)_auto] gap-3 items-start px-2.5 py-2.5 rounded-md cursor-pointer transition-colors hover:bg-accent animate-fade-in"
               >
-                <CardContent className="p-3 flex gap-3 items-start">
-                  <Badge variant="outline" className="h-5 w-5 p-0 flex items-center justify-center shrink-0 mt-0.5 text-[10px] select-none">
-                    {SRC_LABELS[entry.source_type]?.substring(0, 1) || 'W'}
-                  </Badge>
-                  <div className="flex-1 min-w-0">
-                    <div className="text-sm font-medium leading-snug truncate mb-1">
-                      {entry.title}
+                <span className="mt-0.5 inline-flex items-center justify-center h-[18px] px-1.5 rounded border text-[10px] font-medium text-muted-foreground select-none">
+                  {SRC_LABELS[entry.source_type] || entry.source_type}
+                </span>
+                <div className="min-w-0">
+                  <div className="text-[13px] font-medium leading-snug truncate text-foreground">{entry.title}</div>
+                  <div
+                    className="text-[12px] text-muted-foreground leading-relaxed line-clamp-2 mt-0.5"
+                    dangerouslySetInnerHTML={{ __html: safeSnippet(toPlainText(entry.snippet)) }}
+                  />
+                  {entry.tags && entry.tags.length > 0 && (
+                    <div className="flex gap-1 mt-1.5 flex-wrap">
+                      {entry.tags.map(t => (
+                        <span key={t} className="rounded bg-muted px-1.5 py-0.5 text-[10px] text-muted-foreground">{t}</span>
+                      ))}
                     </div>
-                    <div
-                      className="text-xs text-muted-foreground leading-relaxed line-clamp-2"
-                      dangerouslySetInnerHTML={{ __html: safeSnippet(toPlainText(entry.snippet)) }}
-                    />
-                    {entry.tags && entry.tags.length > 0 && (
-                      <div className="flex gap-1 mt-1.5 flex-wrap">
-                        {entry.tags.map(t => (
-                          <Badge key={t} variant="secondary" className="text-[10px] px-1.5 py-0">{t}</Badge>
-                        ))}
-                      </div>
-                    )}
+                  )}
+                </div>
+                <div className="flex flex-col items-end gap-1 shrink-0">
+                  <div className="flex items-center gap-0.5">
+                    <button
+                      onClick={(e) => { e.stopPropagation(); doToggleStar(entry.id); }}
+                      className={`p-1 rounded transition-colors ${entry.starred ? 'text-yellow-400' : 'text-muted-foreground/40 hover:text-foreground hover:bg-accent'}`}
+                      title={entry.starred ? 'Unstar' : 'Star'}>
+                      <Star className="h-3.5 w-3.5" fill={entry.starred ? 'currentColor' : 'none'} />
+                    </button>
+                    <button
+                      onClick={(e) => { e.stopPropagation(); doToggleLove(entry.id); }}
+                      className={`p-1 rounded transition-colors ${entry.loved ? 'text-rose-500' : 'text-muted-foreground/40 hover:text-foreground hover:bg-accent'}`}
+                      title={entry.loved ? 'Remove love' : 'Love'}>
+                      <Heart className="h-3.5 w-3.5" fill={entry.loved ? 'currentColor' : 'none'} />
+                    </button>
+                    <button
+                      onClick={(e) => { e.stopPropagation(); openCollections(entry.id); }}
+                      className="p-1 rounded text-muted-foreground/40 hover:text-foreground hover:bg-accent transition-colors"
+                      title="Add to collection">
+                      <FolderPlus className="h-3.5 w-3.5" />
+                    </button>
                   </div>
-                  <div className="shrink-0 flex flex-col items-end gap-1">
-                    <div className="flex items-center gap-0.5">
-                      <button
-                        onClick={(e) => { e.stopPropagation(); doToggleStar(entry.id); }}
-                        className={`p-1 rounded-md transition-colors ${entry.starred ? 'text-yellow-400' : 'text-muted-foreground/40 hover:text-muted-foreground hover:bg-accent'}`}
-                        title={entry.starred ? 'Unstar' : 'Star'}
-                      >
-                        <Star className="h-3.5 w-3.5" fill={entry.starred ? 'currentColor' : 'none'} />
-                      </button>
-                      <button
-                        onClick={(e) => { e.stopPropagation(); doToggleLove(entry.id); }}
-                        className={`p-1 rounded-md transition-colors ${entry.loved ? 'text-rose-500' : 'text-muted-foreground/40 hover:text-muted-foreground hover:bg-accent'}`}
-                        title={entry.loved ? 'Remove love' : 'Love'}
-                      >
-                        <Heart className="h-3.5 w-3.5" fill={entry.loved ? 'currentColor' : 'none'} />
-                      </button>
-                      <button
-                        onClick={(e) => { e.stopPropagation(); openCollections(entry.id); }}
-                        className="p-1 rounded-md text-muted-foreground/40 hover:text-muted-foreground hover:bg-accent transition-colors"
-                        title="Add to collection"
-                      >
-                        <FolderPlus className="h-3.5 w-3.5" />
-                      </button>
-                    </div>
-                    <span className="text-[10px] text-muted-foreground/50 whitespace-nowrap tabular-nums">
-                      {timeAgo(entry.created_at)}
-                    </span>
-                  </div>
-                </CardContent>
-              </Card>
+                  <span className="text-[10px] text-muted-foreground/60 whitespace-nowrap tabular-nums pr-1">
+                    {timeAgo(entry.created_at)}
+                  </span>
+                </div>
+              </div>
             ))}
           </div>
           {entries.length >= PER_PAGE && (
@@ -671,82 +661,83 @@ export default function App() {
 
       {/* Detail dialog */}
       <Dialog open={!!detail} onOpenChange={(open) => { if (!open) { setDetail(null); setDetailContent(null); setRelated(null); setConnectFor(null); } }}>
-        <DialogContent className="max-w-[95vw] w-[95vw] h-[90vh] max-h-[90vh] p-0 gap-0 flex flex-col overflow-hidden">
+        <DialogContent className={`${hasSidebar ? 'w-[min(1040px,94vw)]' : 'w-[min(760px,94vw)]'} max-w-none h-[min(720px,88vh)] max-h-[88vh] p-0 gap-0 flex flex-col overflow-hidden`}>
           {detail && (
             <>
-              <DialogHeader className="px-6 pt-6 pb-3 pr-14">
-                <DialogTitle className="pr-6 text-xl leading-snug">{detail.title}</DialogTitle>
-                {detail.source_url && (
-                  <a
-                    href={detail.source_url}
-                    target="_blank"
-                    rel="noopener noreferrer"
-                    title={detail.source_url}
-                    className="mt-1 flex items-center gap-1.5 text-xs hover:underline"
-                  >
-                    <span className="text-muted-foreground">Source</span>
-                    <span className="text-primary truncate">{prettyUrl(detail.source_url)}</span>
-                    <ExternalLink className="h-3 w-3 shrink-0 text-primary" />
-                  </a>
-                )}
-              </DialogHeader>
-              <div className="flex gap-2 px-6 pb-4 border-b">
-                <Button variant="ghost" size="sm"
-                  className={`text-xs h-7 px-2 gap-1.5 ${detail.loved ? 'text-rose-500 hover:text-rose-500' : 'text-muted-foreground'}`}
-                  onClick={() => doToggleLove(detail.id)}
-                  title={detail.loved ? 'Remove love' : 'Love'}>
-                  <Heart className="h-3.5 w-3.5" fill={detail.loved ? 'currentColor' : 'none'} />
-                  {detail.loved ? 'Loved' : 'Love'}
-                </Button>
-                <Button variant="ghost" size="sm" className="text-xs h-7 px-2 gap-1.5"
-                  onClick={() => { setEditing(true); setEditTitle(detail.title); setEditContent(detailContent || ''); }}>
-                  <Pencil className="h-3.5 w-3.5" /> Edit
-                </Button>
-                <Button variant="ghost" size="sm" className="text-xs h-7 px-2 gap-1.5 text-red-500 hover:text-red-500"
-                  onClick={async () => {
-                    if (!confirm(`Delete "${detail.title}"?`)) return;
-                    try {
-                      await fetch(`${API}/api/entry/${detail.id}`, { method: 'DELETE' });
-                      setDetail(null); setDetailContent(null); setRelated(null); setConnections([]);
-                      fetchEntries(query, page); fetchStats();
-                      showToast('Deleted');
-                    } catch { showToast('Error'); }
-                  }}>
-                  <Trash2 className="h-3.5 w-3.5" /> Delete
-                </Button>
-              </div>
-              <div className="flex-1 min-h-0 grid md:grid-cols-[minmax(0,1fr)_340px]">
-              <div className="overflow-y-auto px-6 py-5">
-              <div className="mx-auto max-w-3xl">
-                <div className="flex flex-wrap gap-2 items-center text-xs text-muted-foreground pb-4 border-b">
-                  <Badge variant="outline" className="text-[10px]">
-                    {SRC_LABELS[detail.source_type] || detail.source_type}
-                  </Badge>
-                  {detail.author && detail.author.startsWith('agent:') && (
-                    <Badge variant="secondary" className="text-[10px] bg-purple-500/15 text-purple-500">
-                      AI · {detail.author.slice(6)}
-                    </Badge>
-                  )}
-                  {detail.confidence !== undefined && detail.confidence < 1.0 && (
-                    <span title="AI confidence" className="text-[10px] text-muted-foreground/70">
-                      {Math.round(detail.confidence * 100)}% conf
-                    </span>
-                  )}
-                  <span>{timeAgo(detail.created_at)}</span>
+              {/* Title bar: title left, actions right, on one 56px line */}
+              <div className="flex items-center gap-3 h-14 pl-5 pr-12 border-b shrink-0">
+                <DialogTitle className="flex-1 min-w-0 truncate text-[15px] font-medium leading-none">
+                  {detail.title}
+                </DialogTitle>
+                <div className="flex items-center gap-0.5 shrink-0">
+                  <button
+                    onClick={() => doToggleLove(detail.id)}
+                    className={`inline-flex items-center gap-1.5 h-7 px-2 rounded-md text-xs transition-colors ${detail.loved ? 'text-rose-500' : 'text-muted-foreground hover:text-foreground hover:bg-accent'}`}
+                    title={detail.loved ? 'Remove love' : 'Love'}>
+                    <Heart className="h-3.5 w-3.5" fill={detail.loved ? 'currentColor' : 'none'} />
+                    {detail.loved ? 'Loved' : 'Love'}
+                  </button>
+                  <button
+                    onClick={() => { setEditing(true); setEditTitle(detail.title); setEditContent(detailContent || ''); }}
+                    className="inline-flex items-center gap-1.5 h-7 px-2 rounded-md text-xs text-muted-foreground hover:text-foreground hover:bg-accent transition-colors">
+                    <Pencil className="h-3.5 w-3.5" /> Edit
+                  </button>
+                  <button
+                    onClick={async () => {
+                      if (!confirm(`Delete "${detail.title}"?`)) return;
+                      try {
+                        await fetch(`${API}/api/entry/${detail.id}`, { method: 'DELETE' });
+                        setDetail(null); setDetailContent(null); setRelated(null); setConnections([]);
+                        fetchEntries(query, page); fetchStats();
+                        showToast('Deleted');
+                      } catch { showToast('Error'); }
+                    }}
+                    className="inline-flex items-center gap-1.5 h-7 px-2 rounded-md text-xs text-muted-foreground hover:text-red-400 hover:bg-accent transition-colors">
+                    <Trash2 className="h-3.5 w-3.5" /> Delete
+                  </button>
                 </div>
-                <div className="py-5 text-sm leading-relaxed text-foreground/80 break-words">
+              </div>
+
+              {/* Metadata: one aligned label/value grid — every label shares a column */}
+              <dl className="grid grid-cols-[5.5rem_minmax(0,1fr)] gap-x-4 gap-y-1.5 px-5 py-3.5 border-b text-[12.5px] shrink-0">
+                {detail.source_url && (
+                  <>
+                    <dt className="text-muted-foreground">Source</dt>
+                    <dd className="min-w-0">
+                      <a href={detail.source_url} target="_blank" rel="noopener noreferrer" title={detail.source_url}
+                        className="inline-flex items-center gap-1 max-w-full text-primary hover:underline">
+                        <span className="truncate">{prettyUrl(detail.source_url)}</span>
+                        <ExternalLink className="h-3 w-3 shrink-0" />
+                      </a>
+                    </dd>
+                  </>
+                )}
+                <dt className="text-muted-foreground">Added</dt>
+                <dd className="text-foreground/80 tabular-nums">{new Date(detail.created_at).toLocaleString()}</dd>
+                <dt className="text-muted-foreground">Origin</dt>
+                <dd className="text-foreground/80">
+                  {detail.author && detail.author.startsWith('agent:') ? `AI · ${detail.author.slice(6)}` : 'Human capture'}
+                  {detail.confidence !== undefined && detail.confidence < 1.0 && (
+                    <span className="text-muted-foreground"> · {Math.round(detail.confidence * 100)}% confidence</span>
+                  )}
+                </dd>
+              </dl>
+
+              {/* Body: reading pane; the sidebar appears only when it has content */}
+              <div className={`flex-1 min-h-0 grid ${hasSidebar ? 'md:grid-cols-[minmax(0,1fr)_280px]' : ''}`}>
+                <div className="overflow-y-auto px-5 py-5">
                   {editing ? (
-                    <div className="flex flex-col gap-2">
+                    <div className="flex flex-col gap-2 max-w-[68ch]">
                       <Input value={editTitle} onChange={e => setEditTitle(e.target.value)} placeholder="Title" />
                       <textarea
                         value={editContent}
                         onChange={e => setEditContent(e.target.value)}
-                        className="w-full min-h-[200px] bg-transparent border border-input rounded-md p-2 text-sm font-mono"
+                        className="w-full min-h-[240px] bg-transparent border border-input rounded-md p-3 text-[13px] font-mono resize-y"
                         placeholder="Content"
                       />
                       <div className="flex gap-2 justify-end">
-                        <Button variant="ghost" size="sm" className="text-xs" onClick={() => setEditing(false)}>Cancel</Button>
-                        <Button size="sm" className="text-xs" onClick={async () => {
+                        <Button variant="ghost" size="sm" className="text-xs h-7" onClick={() => setEditing(false)}>Cancel</Button>
+                        <Button size="sm" className="text-xs h-7" onClick={async () => {
                           try {
                             await fetch(`${API}/api/entry/${detail.id}`, {
                               method: 'PATCH',
@@ -763,131 +754,115 @@ export default function App() {
                       </div>
                     </div>
                   ) : detailContent !== null ? (
-                    <ContentBody content={detailContent} sourceType={detail.source_type} />
+                    <div className="max-w-[68ch] text-[13.5px] leading-relaxed text-foreground/85">
+                      <ContentBody content={detailContent} sourceType={detail.source_type} />
+                    </div>
                   ) : (
-                      <div className="flex items-center gap-2 opacity-40">
-                        <div className="h-3 w-3 border-2 border-current border-t-transparent rounded-full animate-spin" />
-                        Loading content...
-                      </div>
-                    )}
+                    <div className="flex items-center gap-2 text-xs text-muted-foreground/60">
+                      <span className="h-3 w-3 border-2 border-current border-t-transparent rounded-full animate-spin" />
+                      Loading content
+                    </div>
+                  )}
                 </div>
-                {detail.source_url && !editing && (
-                  <div className="pt-4 border-t">
-                    <a
-                      href={detail.source_url}
-                      target="_blank"
-                      rel="noopener noreferrer"
-                      className="inline-flex items-center gap-1 text-xs text-primary hover:underline"
-                    >
-                      Open original source <ExternalLink className="h-3 w-3" />
-                    </a>
-                  </div>
-                )}
-              </div>
-              </div>
-              <aside className="overflow-y-auto border-t md:border-t-0 md:border-l px-6 py-5 bg-muted/20">
-              {(detail.derived_from?.length ?? 0) > 0 && (
-                <div className="pb-4 mb-4 border-b border-border/60 last:border-b-0 last:pb-0 last:mb-0">
-                  <h4 className="text-xs font-medium text-muted-foreground mb-2">Provenance</h4>
-                  <div className="flex flex-col gap-1.5">
-                    {detail.derived_from!.map((src, i) => (
-                      <div key={i} className="flex items-center gap-2 text-xs text-muted-foreground">
-                        <span className="text-primary/70">derived from</span>
-                        <a href="#" onClick={(e) => { e.preventDefault(); openDetail({ id: src, title: src, source_url: '', source_type: 'note', created_at: '', snippet: '', starred: false }); }} className="hover:text-foreground truncate">{src}</a>
-                      </div>
-                    ))}
-                  </div>
-                </div>
-              )}
-              {connections.length > 0 && (
-                <div className="pb-4 mb-4 border-b border-border/60 last:border-b-0 last:pb-0 last:mb-0">
-                  <h4 className="text-xs font-medium text-muted-foreground mb-2">Connections</h4>
-                  <div className="flex flex-col gap-1.5">
-                    {connections.map((c, i) => {
-                      const other = c.from === detail.id ? c.to : c.from;
-                      const kindLabel: Record<string, string> = {
-                        supports: 'supports', contradicts: 'contradicts',
-                        references: 'references', derived_from: 'derived from',
-                      };
-                      return (
-                        <div key={i} className="flex items-center gap-2 text-xs text-muted-foreground">
-                          <span className="text-primary/70">{kindLabel[c.kind] || c.kind}</span>
-                          <a href="#" onClick={(e) => { e.preventDefault(); openDetail({ id: other, title: other, source_url: '', source_type: 'note', created_at: '', snippet: '', starred: false }); }} className="hover:text-foreground truncate">
-                            {other}
-                          </a>
-                          {c.note && <span className="text-muted-foreground/50 truncate">— {c.note}</span>}
-                        </div>
-                      );
-                    })}
-                  </div>
-                </div>
-              )}
-              {related && related.length > 0 && (
-                <div className="pb-4 mb-4 border-b border-border/60 last:border-b-0 last:pb-0 last:mb-0">
-                  <h4 className="text-xs font-medium text-muted-foreground mb-2">Related</h4>
-                  <div className="flex flex-col gap-1.5">
-                    {related.map(r => (
-                      <div key={r.id} className="relative flex items-center gap-2 group">
-                        <a
-                          href="#"
-                          onClick={(e) => { e.preventDefault(); openDetail(r); }}
-                          className="text-sm text-muted-foreground hover:text-foreground truncate transition-colors flex-1"
-                        >
-                          {r.title}
-                        </a>
-                        <button
-                          onClick={(e) => {
-                            e.preventDefault(); e.stopPropagation();
-                            setConnectFor(connectFor === r.id ? null : r.id);
-                          }}
-                          className="p-1 rounded-md text-muted-foreground/40 hover:text-primary hover:bg-accent transition-colors"
-                          title="Connect this entry to that one"
-                        >
-                          <Link2 className="h-3.5 w-3.5" />
-                        </button>
-                        {connectFor === r.id && (
-                          <>
-                            {/* click anywhere else to dismiss */}
-                            <div className="fixed inset-0 z-10" onClick={() => setConnectFor(null)} />
-                            <div className="absolute right-0 top-6 z-20 w-36 rounded-md border bg-popover p-1 shadow-md">
-                              <p className="px-2 py-1 text-[10px] uppercase tracking-wide text-muted-foreground/60">
-                                Connect as
-                              </p>
-                              {CONNECTION_KINDS.map(k => (
-                                <button
-                                  key={k.value}
-                                  onClick={async () => {
-                                    setConnectFor(null);
-                                    try {
-                                      await fetch(`${API}/api/connections`, {
-                                        method: 'POST', headers: { 'Content-Type': 'application/json' },
-                                        body: JSON.stringify({ from: detail.id, to: r.id, kind: k.value }),
-                                      });
-                                      const rr = await fetch(`${API}/api/entry/${detail.id}/connections`);
-                                      if (rr.ok) setConnections((await rr.json()).connections || []);
-                                      showToast(`Connected: ${k.label}`);
-                                    } catch { showToast('Error'); }
-                                  }}
-                                  className="block w-full rounded px-2 py-1 text-left text-xs hover:bg-accent hover:text-accent-foreground"
-                                >
-                                  {k.label}
-                                </button>
-                              ))}
+                {hasSidebar && (
+                  <aside className="overflow-y-auto border-t md:border-t-0 md:border-l px-4 py-5">
+                    {(detail.derived_from?.length ?? 0) > 0 && (
+                      <section className="pb-4 mb-4 border-b last:border-b-0 last:pb-0 last:mb-0">
+                        <h4 className="text-[10px] font-medium uppercase tracking-wider text-muted-foreground/70 mb-2">Provenance</h4>
+                        <div className="flex flex-col gap-1.5">
+                          {detail.derived_from!.map((src, i) => (
+                            <div key={i} className="flex items-center gap-2 text-xs text-muted-foreground min-w-0">
+                              <span className="text-primary/70 shrink-0">derived from</span>
+                              <a href="#" onClick={(e) => { e.preventDefault(); openDetail({ id: src, title: src, source_url: '', source_type: 'note', created_at: '', snippet: '', starred: false }); }} className="hover:text-foreground truncate">{src}</a>
                             </div>
-                          </>
-                        )}
-                      </div>
-                    ))}
-                  </div>
-                </div>
-              )}
-              {connections.length === 0 && (!related || related.length === 0) && (
-                <p className="flex gap-2 text-xs text-muted-foreground/60 leading-relaxed">
-                  <Link2 className="h-3.5 w-3.5 shrink-0 mt-0.5" />
-                  <span>Nothing linked yet. Open a related entry and connect it — connections and related entries appear here.</span>
-                </p>
-              )}
-              </aside>
+                          ))}
+                        </div>
+                      </section>
+                    )}
+                    {connections.length > 0 && (
+                      <section className="pb-4 mb-4 border-b last:border-b-0 last:pb-0 last:mb-0">
+                        <h4 className="text-[10px] font-medium uppercase tracking-wider text-muted-foreground/70 mb-2">Connections</h4>
+                        <div className="flex flex-col gap-1.5">
+                          {connections.map((c, i) => {
+                            const other = c.from === detail.id ? c.to : c.from;
+                            const kindLabel: Record<string, string> = {
+                              supports: 'supports', contradicts: 'contradicts',
+                              references: 'references', derived_from: 'derived from',
+                            };
+                            return (
+                              <div key={i} className="flex items-center gap-2 text-xs text-muted-foreground min-w-0">
+                                <span className="text-primary/70 shrink-0">{kindLabel[c.kind] || c.kind}</span>
+                                <a href="#" onClick={(e) => { e.preventDefault(); openDetail({ id: other, title: other, source_url: '', source_type: 'note', created_at: '', snippet: '', starred: false }); }} className="hover:text-foreground truncate">
+                                  {other}
+                                </a>
+                                {c.note && <span className="text-muted-foreground/50 truncate">— {c.note}</span>}
+                              </div>
+                            );
+                          })}
+                        </div>
+                      </section>
+                    )}
+                    {related && related.length > 0 && (
+                      <section className="pb-4 mb-4 border-b last:border-b-0 last:pb-0 last:mb-0">
+                        <h4 className="text-[10px] font-medium uppercase tracking-wider text-muted-foreground/70 mb-2">Related</h4>
+                        <div className="flex flex-col gap-1">
+                          {related.map(r => (
+                            <div key={r.id} className="relative flex items-center gap-1 group">
+                              <a
+                                href="#"
+                                onClick={(e) => { e.preventDefault(); openDetail(r); }}
+                                className="text-[13px] text-muted-foreground hover:text-foreground truncate transition-colors flex-1"
+                              >
+                                {r.title}
+                              </a>
+                              <button
+                                onClick={(e) => {
+                                  e.preventDefault(); e.stopPropagation();
+                                  setConnectFor(connectFor === r.id ? null : r.id);
+                                }}
+                                className="p-1 rounded text-muted-foreground/40 hover:text-primary hover:bg-accent transition-colors shrink-0"
+                                title="Connect this entry to that one"
+                              >
+                                <Link2 className="h-3.5 w-3.5" />
+                              </button>
+                              {connectFor === r.id && (
+                                <>
+                                  {/* click anywhere else to dismiss */}
+                                  <div className="fixed inset-0 z-10" onClick={() => setConnectFor(null)} />
+                                  <div className="absolute right-0 top-6 z-20 w-36 rounded-md border bg-popover p-1 shadow-md">
+                                    <p className="px-2 py-1 text-[10px] uppercase tracking-wide text-muted-foreground/60">
+                                      Connect as
+                                    </p>
+                                    {CONNECTION_KINDS.map(k => (
+                                      <button
+                                        key={k.value}
+                                        onClick={async () => {
+                                          setConnectFor(null);
+                                          try {
+                                            await fetch(`${API}/api/connections`, {
+                                              method: 'POST', headers: { 'Content-Type': 'application/json' },
+                                              body: JSON.stringify({ from: detail.id, to: r.id, kind: k.value }),
+                                            });
+                                            const rr = await fetch(`${API}/api/entry/${detail.id}/connections`);
+                                            if (rr.ok) setConnections((await rr.json()).connections || []);
+                                            showToast(`Connected: ${k.label}`);
+                                          } catch { showToast('Error'); }
+                                        }}
+                                        className="block w-full rounded px-2 py-1 text-left text-xs hover:bg-accent hover:text-accent-foreground"
+                                      >
+                                        {k.label}
+                                      </button>
+                                    ))}
+                                  </div>
+                                </>
+                              )}
+                            </div>
+                          ))}
+                        </div>
+                      </section>
+                    )}
+                  </aside>
+                )}
               </div>
             </>
           )}
