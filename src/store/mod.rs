@@ -416,6 +416,59 @@ impl Store {
         Ok(changes > 0)
     }
 
+    /// Number of starred entries — the built-in Starred collection's size.
+    pub fn count_starred(&self) -> Result<i64> {
+        let conn = self.conn();
+        Ok(
+            conn.query_row("SELECT COUNT(*) FROM entries WHERE starred = 1", [], |r| {
+                r.get(0)
+            })?,
+        )
+    }
+
+    /// Number of entries in a collection.
+    pub fn count_in_collection(&self, collection_id: &str) -> Result<i64> {
+        let conn = self.conn();
+        Ok(conn.query_row(
+            "SELECT COUNT(*) FROM collection_entries WHERE collection_id = ?1",
+            rusqlite::params![collection_id],
+            |r| r.get(0),
+        )?)
+    }
+
+    /// Delete a collection and its memberships. True when a row was removed.
+    ///
+    /// `collection_entries` cascades on the parent id, so the memberships go too.
+    /// The BUILT-IN collections (Starred) are not rows in this table — they live
+    /// in `filtered`/`starred` — so there is nothing here that can delete one.
+    pub fn delete_collection(&self, id: &str) -> Result<bool> {
+        let conn = self.conn();
+        let n = conn.execute(
+            "DELETE FROM collections WHERE id = ?1",
+            rusqlite::params![id],
+        )?;
+        Ok(n > 0)
+    }
+
+    /// Remove an entry from a collection. True when a membership was removed.
+    pub fn remove_from_collection(&self, collection_id: &str, entry_id: &str) -> Result<bool> {
+        let conn = self.conn();
+        let n = conn.execute(
+            "DELETE FROM collection_entries WHERE collection_id = ?1 AND entry_id = ?2",
+            rusqlite::params![collection_id, entry_id],
+        )?;
+        Ok(n > 0)
+    }
+
+    /// Ids of the collections an entry belongs to.
+    pub fn collections_for_entry(&self, entry_id: &str) -> Result<Vec<String>> {
+        let conn = self.conn();
+        let mut stmt =
+            conn.prepare("SELECT collection_id FROM collection_entries WHERE entry_id = ?1")?;
+        let rows = stmt.query_map(rusqlite::params![entry_id], |r| r.get::<_, String>(0))?;
+        rows.collect::<Result<Vec<_>, _>>().map_err(Into::into)
+    }
+
     /// Get entries in a collection.
     pub fn list_all(&self, limit: usize) -> Result<Vec<crate::search::SearchResult>> {
         let conn = self.conn();
@@ -618,6 +671,46 @@ mod tests {
             SourceType::Note,
             Vec::new(),
         )
+    }
+
+    #[test]
+    fn collections_add_remove_and_delete() {
+        let store = Store::open_in_memory().unwrap();
+        store.insert(&entry("c1")).unwrap();
+        let col = store.create_collection("Reading").unwrap();
+
+        assert!(store.add_to_collection(&col, "c1").unwrap());
+        assert_eq!(
+            store.collections_for_entry("c1").unwrap(),
+            vec![col.clone()]
+        );
+        assert_eq!(store.get_collection_entries(&col, 10).unwrap().len(), 1);
+
+        assert!(store.remove_from_collection(&col, "c1").unwrap());
+        assert!(store.collections_for_entry("c1").unwrap().is_empty());
+
+        assert!(store.add_to_collection(&col, "c1").unwrap());
+        assert!(store.delete_collection(&col).unwrap());
+        // The memberships cascade with the collection.
+        assert!(store.collections_for_entry("c1").unwrap().is_empty());
+        assert!(store.get_collection_entries(&col, 10).unwrap().is_empty());
+        assert_eq!(store.count_in_collection(&col).unwrap(), 0);
+    }
+
+    #[test]
+    fn counts_are_per_view_not_per_library() {
+        let store = Store::open_in_memory().unwrap();
+        store.insert(&entry("a")).unwrap();
+        store.insert(&entry("b")).unwrap();
+        let col = store.create_collection("Reading").unwrap();
+        store.add_to_collection(&col, "a").unwrap();
+        store.toggle_star("a").unwrap();
+
+        // The library total is 2; each view reports its own size, so the
+        // dashboard can never show a library count under a filtered list.
+        assert_eq!(store.count().unwrap(), 2);
+        assert_eq!(store.count_starred().unwrap(), 1);
+        assert_eq!(store.count_in_collection(&col).unwrap(), 1);
     }
 
     /// A database written while `loved` existed must still open, and the column

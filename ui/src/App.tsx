@@ -6,7 +6,7 @@ import { Skeleton } from '@/components/ui/skeleton';
 import { ContentBody } from '@/components/ContentBody';
 import {
   Search, Plus, Sun, Moon, X, ExternalLink, Cloud,
-  Star, FolderPlus, FolderOpen, BookOpen, Pencil, Trash2, Link2, ChevronLeft, ChevronRight,
+  Star, FolderPlus, Folder, FolderOpen, Inbox, Check, BookOpen, Pencil, Trash2, Link2, ChevronLeft, ChevronRight,
 } from 'lucide-react';
 
 interface Entry {
@@ -105,6 +105,8 @@ function prettyUrl(url: string): string {
 
 export default function App() {
   const [entries, setEntries] = useState<Entry[]>([]);
+  // Size of the CURRENT view (whole library, a collection, or Starred).
+  const [total, setTotal] = useState<number | null>(null);
   const [stats, setStats] = useState<Stats | null>(null);
   const [query, setQuery] = useState('');
   const [loading, setLoading] = useState(true);
@@ -139,6 +141,11 @@ export default function App() {
   const [toast, setToast] = useState<string | null>(null);
   // Index of the roving selection in the result list (↑/↓ + Enter).
   const [selected, setSelected] = useState(0);
+  // null = all entries, 'starred' = the built-in collection, else a collection id.
+  const [collectionFilter, setCollectionFilter] = useState<string | null>(null);
+  const [newCol, setNewCol] = useState('');
+  // Collection ids the currently-open entry belongs to.
+  const [colMembers, setColMembers] = useState<string[]>([]);
   const [theme, setTheme] = useState<Theme>(() => {
     if (typeof window === 'undefined') return 'dark';
     return window.matchMedia('(prefers-color-scheme: light)').matches ? 'light' : 'dark';
@@ -172,11 +179,23 @@ export default function App() {
         const [y, m] = month.split('-').map(Number);
         p.set('to', `${month}-${String(new Date(y, m, 0).getDate()).padStart(2, '0')}`);
       }
+      if (collectionFilter === 'starred') p.set('starred', 'true');
+      else if (collectionFilter) p.set('collection', collectionFilter);
       const r = await fetch(`${API}/api/entries?${p}`);
       const d = await r.json();
       setEntries(d.entries || []);
+      setTotal(typeof d.total === 'number' ? d.total : null);
     } catch { /* */ }
     finally { setLoading(false); }
+    // `month` and `collectionFilter` are read above: listing them here is what
+    // makes the month filter actually apply (it silently did nothing before).
+  }, [month, collectionFilter]);
+
+  const fetchCollections = useCallback(async () => {
+    try {
+      const r = await fetch(`${API}/api/collections`);
+      if (r.ok) setCollections((await r.json()).collections || []);
+    } catch { /* */ }
   }, []);
 
   const fetchStats = useCallback(async () => {
@@ -184,6 +203,7 @@ export default function App() {
   }, []);
 
   useEffect(() => { fetchEntries(); fetchStats(); }, [fetchEntries, fetchStats, month]);
+  useEffect(() => { fetchCollections(); }, [fetchCollections]);
 
   const fmtMonth = (ym: string) => new Date(+ym.split('-')[0], +ym.split('-')[1] - 1)
     .toLocaleString('default', { month: 'long', year: 'numeric' });
@@ -211,35 +231,89 @@ export default function App() {
     fetchEntries(query, 1);
   };
 
-  /** Open the collection picker for an entry (replaces a native prompt). */
+  /** Open the collection membership picker for an entry. */
   const openCollections = async (entryId: string) => {
-    const r = await fetch(`${API}/api/collections`);
-    if (!r.ok) return;
-    setCollections((await r.json()).collections || []);
-    setColName('');
     setColFor(entryId);
+    setColName('');
+    try {
+      const [cr, mr] = await Promise.all([
+        fetch(`${API}/api/collections`),
+        fetch(`${API}/api/entry/${entryId}/collections`),
+      ]);
+      if (cr.ok) setCollections((await cr.json()).collections || []);
+      if (mr.ok) setColMembers((await mr.json()).collections || []);
+    } catch { /* */ }
     setColOpen(true);
+  };
+
+  /** Add or remove an entry from a collection. */
+  const toggleMembership = async (collectionId: string, entryId: string, isMember: boolean) => {
+    try {
+      const r = await fetch(
+        `${API}/api/collection/${collectionId}/${isMember ? 'remove' : 'add'}`,
+        { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ entry_id: entryId }) },
+      );
+      if (r.ok) {
+        setColMembers(prev => isMember ? prev.filter(x => x !== collectionId) : [...prev, collectionId]);
+        fetchCollections();
+        if (collectionFilter === collectionId) fetchEntries(query, page);
+      }
+    } catch { /* */ }
+  };
+
+  /** Create a collection from the rail and switch to it. */
+  const createCollection = async (e: React.FormEvent) => {
+    e.preventDefault();
+    const name = newCol.trim();
+    if (!name) return;
+    try {
+      const r = await fetch(`${API}/api/collections`, {
+        method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ name }),
+      });
+      if (r.ok) {
+        const created = await r.json();
+        setNewCol('');
+        await fetchCollections();
+        setCollectionFilter(created.id);
+        setPage(1);
+      }
+    } catch { /* */ }
+  };
+
+  /** Delete a user collection (the built-in Starred is not in this table). */
+  const deleteCollection = async (id: string) => {
+    try {
+      const r = await fetch(`${API}/api/collection/${id}`, { method: 'DELETE' });
+      if (r.ok) {
+        if (collectionFilter === id) setCollectionFilter(null);
+        await fetchCollections();
+      }
+    } catch { /* */ }
   };
 
   /** Add an entry to a named collection, creating that collection if it is new. */
   const addToCollection = async (entryId: string, rawName: string) => {
     const name = rawName.trim();
     if (!name) return;
-    let col = collections.find(c => c.name.toLowerCase() === name.toLowerCase());
-    if (!col) {
+    try {
+      // INSERT OR IGNORE on the server, so re-using a name returns its id.
       const cr = await fetch(`${API}/api/collections`, {
         method: 'POST', headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ name }),
       });
       if (!cr.ok) { showToast('Error'); return; }
-      col = await cr.json();
-    }
-    const ar = await fetch(`${API}/api/collection/${col!.id}/add`, {
-      method: 'POST', headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ entry_id: entryId }),
-    });
-    setColOpen(false);
-    showToast(ar.ok ? `Added to ${col!.name}` : 'Error');
+      const col = await cr.json();
+      const ar = await fetch(`${API}/api/collection/${col.id}/add`, {
+        method: 'POST', headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ entry_id: entryId }),
+      });
+      if (ar.ok) {
+        setColName('');
+        setColMembers(prev => prev.includes(col.id) ? prev : [...prev, col.id]);
+        await fetchCollections();
+        showToast(`Added to ${col.name}`);
+      } else showToast('Error');
+    } catch { showToast('Error'); }
   };
 
   const doToggleStar = async (id: string) => {
@@ -444,15 +518,88 @@ export default function App() {
     return () => window.removeEventListener('keydown', h);
   }, [filtered, selected, detail]);
 
+  const railItem = (active: boolean) =>
+    `flex items-center gap-2 h-7 px-2 rounded-md text-[13px] transition-colors ${active ? 'bg-foreground/[0.07] text-foreground' : 'text-muted-foreground hover:text-foreground hover:bg-accent'}`;
+  const activeCollectionName = collectionFilter === null
+    ? 'All entries'
+    : collectionFilter === 'starred'
+      ? 'Starred'
+      : (collections.find(c => c.id === collectionFilter)?.name ?? 'Collection');
+
   return (
-    <div className="max-w-[860px] mx-auto px-6 py-5 pb-24">
+    <div className="flex min-h-screen">
+      {/* Collections rail */}
+      <aside className="hidden md:flex w-[204px] shrink-0 flex-col border-r px-3 py-4 gap-3 sticky top-0 h-screen">
+        <div className="flex items-baseline gap-2 px-2 pb-1">
+          <span className="font-mono text-[13px] font-medium tracking-tight text-foreground">pliny</span>
+          {stats != null && (
+            <span className="text-[11px] text-muted-foreground tabular-nums">{stats.total_entries}</span>
+          )}
+        </div>
+
+        <nav className="flex flex-col gap-0.5">
+          <button onClick={() => { setCollectionFilter(null); setPage(1); }} className={railItem(collectionFilter === null)}>
+            <Inbox className="h-3.5 w-3.5 shrink-0 opacity-70" />
+            <span className="truncate flex-1 text-left">All entries</span>
+          </button>
+          <button onClick={() => { setCollectionFilter('starred'); setPage(1); }} className={railItem(collectionFilter === 'starred')}>
+            <Star className="h-3.5 w-3.5 shrink-0" fill={collectionFilter === 'starred' ? 'currentColor' : 'none'} />
+            <span className="truncate flex-1 text-left">Starred</span>
+          </button>
+        </nav>
+
+        <div className="flex items-center justify-between px-2 pt-2">
+          <span className="text-[10px] uppercase tracking-wider text-muted-foreground/60">Collections</span>
+          {collections.length > 0 && <span className="text-[10px] text-muted-foreground/40 tabular-nums">{collections.length}</span>}
+        </div>
+
+        <nav className="flex flex-col gap-0.5 flex-1 overflow-y-auto -mx-1 px-1">
+          {collections.map(c => (
+            <div key={c.id} className="group relative flex items-center">
+              <button onClick={() => { setCollectionFilter(c.id); setPage(1); }} className={railItem(collectionFilter === c.id) + ' pr-6'}>
+                <Folder className="h-3.5 w-3.5 shrink-0 opacity-70" />
+                <span className="truncate flex-1 text-left">{c.name}</span>
+                <span className="text-[10px] text-muted-foreground/50 tabular-nums">{c.count}</span>
+              </button>
+              <button
+                onClick={() => deleteCollection(c.id)}
+                title="Delete collection"
+                className="absolute right-1 p-0.5 rounded text-muted-foreground/40 hover:text-red-400 opacity-0 group-hover:opacity-100 transition-opacity"
+              >
+                <X className="h-3 w-3" />
+              </button>
+            </div>
+          ))}
+          {collections.length === 0 && (
+            <p className="px-2 py-1 text-[11px] text-muted-foreground/50 leading-relaxed">
+              No collections yet. Starred is built in — add your own below.
+            </p>
+          )}
+        </nav>
+
+        <form onSubmit={createCollection} className="flex items-center gap-1">
+          <Input
+            value={newCol}
+            onChange={e => setNewCol(e.target.value)}
+            placeholder="New collection"
+            className="h-7 text-[12px]"
+          />
+          <Button type="submit" size="icon" className="h-7 w-7 shrink-0" disabled={!newCol.trim()} title="Create collection">
+            <Plus className="h-3.5 w-3.5" />
+          </Button>
+        </form>
+      </aside>
+
+      <main className="flex-1 min-w-0">
+      <div className="max-w-[760px] mx-auto px-6 py-5 pb-24">
       {/* Header */}
       <header className="flex items-center justify-between h-11 mb-6">
-        <div className="flex items-baseline gap-2.5">
-          <h1 className="font-mono text-[13px] font-medium tracking-tight text-foreground">pliny</h1>
-          {stats != null && (
+        <div className="flex items-baseline gap-2.5 min-w-0">
+          <h1 className="font-mono text-[13px] font-medium tracking-tight text-foreground md:hidden">pliny</h1>
+          <span className="text-[13px] font-medium text-foreground truncate">{activeCollectionName}</span>
+          {total != null && (
             <span className="text-[11px] text-muted-foreground tabular-nums">
-              {stats.total_entries} {stats.total_entries === 1 ? 'entry' : 'entries'}
+              {total} {total === 1 ? 'entry' : 'entries'}
             </span>
           )}
         </div>
@@ -882,36 +1029,42 @@ export default function App() {
       <Dialog open={colOpen} onOpenChange={setColOpen}>
         <DialogContent className="max-w-md">
           <DialogHeader>
-            <DialogTitle className="pr-6 text-[15px] font-medium">Add to collection</DialogTitle>
+            <DialogTitle className="pr-6 text-[15px] font-medium">Collections</DialogTitle>
           </DialogHeader>
+          <div className="flex flex-col gap-0.5 -mx-1">
+            {collections.map(c => {
+              const isMember = colMembers.includes(c.id);
+              return (
+                <button
+                  key={c.id}
+                  type="button"
+                  onClick={() => { if (colFor) toggleMembership(c.id, colFor, isMember); }}
+                  className="flex items-center gap-2.5 h-8 px-2 rounded-md text-[13px] text-left text-muted-foreground hover:text-foreground hover:bg-accent transition-colors"
+                >
+                  <span className={`w-4 h-4 shrink-0 rounded border flex items-center justify-center ${isMember ? 'bg-primary border-primary text-primary-foreground' : ''}`}>
+                    {isMember && <Check className="h-3 w-3" />}
+                  </span>
+                  <span className="truncate flex-1">{c.name}</span>
+                  <span className="text-[10px] text-muted-foreground/50 tabular-nums">{c.count}</span>
+                </button>
+              );
+            })}
+            {collections.length === 0 && (
+              <p className="px-2 py-1 text-xs text-muted-foreground/60">No collections yet — create one below.</p>
+            )}
+          </div>
           <form
-            className="flex gap-2"
+            className="flex gap-2 pt-1"
             onSubmit={(e) => { e.preventDefault(); if (colFor) addToCollection(colFor, colName); }}
           >
             <Input
-              autoFocus
               value={colName}
               onChange={(e) => setColName(e.target.value)}
-              placeholder="New or existing collection"
+              placeholder="New collection"
+              className="h-8 text-[13px]"
             />
-            <Button type="submit" disabled={!colName.trim()}>Add</Button>
+            <Button type="submit" size="sm" className="h-8" disabled={!colName.trim()}>Add</Button>
           </form>
-          {collections.length > 0 && (
-            <div className="mt-1">
-              <p className="text-xs text-muted-foreground mb-2">Existing</p>
-              <div className="flex flex-wrap gap-2">
-                {collections.map(c => (
-                  <button
-                    key={c.id}
-                    onClick={() => { if (colFor) addToCollection(colFor, c.name); }}
-                    className="rounded-full border px-3 py-1 text-xs hover:bg-accent hover:text-accent-foreground transition-colors"
-                  >
-                    {c.name} <span className="text-muted-foreground/60">{c.count}</span>
-                  </button>
-                ))}
-              </div>
-            </div>
-          )}
         </DialogContent>
       </Dialog>
 
@@ -962,6 +1115,8 @@ export default function App() {
           {toast}
         </div>
       )}
+      </div>
+      </main>
     </div>
   );
 }

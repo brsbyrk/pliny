@@ -5,7 +5,7 @@ use axum::{
     extract::{Query, State},
     http::{header, StatusCode},
     response::{IntoResponse, Json, Response},
-    routing::{get, post},
+    routing::{delete, get, post},
     Router,
 };
 use rust_embed::RustEmbed;
@@ -47,6 +47,9 @@ pub fn router(state: Arc<AppState>) -> Router {
         .route("/api/stats", get(stats))
         .route("/api/collections", get(list_collections).post(create_collection))
         .route("/api/collection/:id/add", post(add_to_collection))
+        .route("/api/collection/:id/remove", post(remove_from_collection))
+        .route("/api/collection/:id", delete(delete_collection))
+        .route("/api/entry/:id/collections", get(entry_collections))
         .route("/api/random", get(random))
         .route("/api/on-this-day", get(on_this_day))
         // Sync (zero-knowledge backup)
@@ -137,6 +140,9 @@ struct SearchQuery {
     #[serde(default)]
     /// When true, return only starred entries.
     starred: Option<bool>,
+    #[serde(default)]
+    /// When set, list only the entries in this collection.
+    collection: Option<String>,
 }
 
 /// Page size used when the client omits `limit` (24 entries).
@@ -157,7 +163,12 @@ async fn search(
 
     if query.is_empty() {
         // Use date filter if provided, else recent
-        let results = if params.from.is_some() || params.to.is_some() {
+        let results = if let Some(cid) = params.collection.as_deref() {
+            state
+                .store
+                .get_collection_entries(cid, params.limit)
+                .map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)?
+        } else if params.from.is_some() || params.to.is_some() {
             state
                 .store
                 .list_by_date(params.from.as_deref(), params.to.as_deref(), params.limit)
@@ -168,11 +179,20 @@ async fn search(
                 .list_recent(params.limit)
                 .map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)?
         };
-        let total = state.store.count().unwrap_or(0);
-        let entries: Vec<_> = results
-            .into_iter()
-            .filter(|e| !params.starred.unwrap_or(false) || e.starred)
-            .collect();
+        // Each view carries its OWN size. Reporting the library total under a
+        // collection or Starred list is how "6 entries" appeared above one row.
+        let mut starred = state
+            .store
+            .list_starred()
+            .map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)?;
+        starred.truncate(params.limit);
+        let (entries, total) = if let Some(cid) = params.collection.as_deref() {
+            (results, state.store.count_in_collection(cid).unwrap_or(0))
+        } else if params.starred.unwrap_or(false) {
+            (starred, state.store.count_starred().unwrap_or(0))
+        } else {
+            (results, state.store.count().unwrap_or(0) as i64)
+        };
         return Ok(Json(serde_json::json!({
             "entries": entries,
             "total": total,
@@ -619,6 +639,44 @@ async fn add_to_collection(
         .add_to_collection(&id, &entry_id)
         .map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)?;
     Ok(Json(serde_json::json!({"added": added})))
+}
+
+/// Delete a collection. Reports whether a row was removed.
+async fn delete_collection(
+    State(state): State<Arc<AppState>>,
+    axum::extract::Path(id): axum::extract::Path<String>,
+) -> Result<Json<serde_json::Value>, StatusCode> {
+    let deleted = state
+        .store
+        .delete_collection(&id)
+        .map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)?;
+    Ok(Json(serde_json::json!({"deleted": deleted})))
+}
+
+/// Remove an entry from a collection. 400 when the body omits `entry_id`.
+async fn remove_from_collection(
+    State(state): State<Arc<AppState>>,
+    axum::extract::Path(id): axum::extract::Path<String>,
+    Json(body): Json<CollectionBody>,
+) -> Result<Json<serde_json::Value>, StatusCode> {
+    let entry_id = body.entry_id.ok_or(StatusCode::BAD_REQUEST)?;
+    let removed = state
+        .store
+        .remove_from_collection(&id, &entry_id)
+        .map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)?;
+    Ok(Json(serde_json::json!({"removed": removed})))
+}
+
+/// The collections an entry belongs to, as ids.
+async fn entry_collections(
+    State(state): State<Arc<AppState>>,
+    axum::extract::Path(id): axum::extract::Path<String>,
+) -> Result<Json<serde_json::Value>, StatusCode> {
+    let cols = state
+        .store
+        .collections_for_entry(&id)
+        .map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)?;
+    Ok(Json(serde_json::json!({"collections": cols})))
 }
 
 /// Serve the dashboard's `index.html`.
