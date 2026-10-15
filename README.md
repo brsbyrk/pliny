@@ -42,7 +42,7 @@ typed it.
 All four reach the same base.
 
 ```bash
-pliny ingest <url>            # CLI
+pliny ingest <url>            # CLI — see "Usage" above for every verb
 pliny mcp                     # MCP server (stdio) for AI agents
 pliny serve                   # HTTP API + dashboard
 ```
@@ -127,9 +127,22 @@ pliny mcp                       # MCP server (stdio)
 `collections` and `star` are **idempotent**, so they are safe to re-run from a
 script. A bad id fails loudly with a non-zero exit rather than being skipped.
 
-## Semantic search
+## Search
 
-Without a model, search falls back to FTS5 keyword search only.
+Search is hybrid: an FTS5 keyword leg and a vector leg, fused by reciprocal rank.
+Without a model downloaded, it falls back to keyword search only.
+
+The vector leg has **no relevance floor** — it returns the nearest entries in the
+library whatever you type. So a query that matches nothing still returns results,
+and the dashboard says so, above the list:
+
+> 24 entries · no keyword match — closest by meaning
+
+Every result reports whether the query's own words appear in it (`keyword_match`,
+and `keyword_matches` as a count in the API). This is deliberate: a score
+threshold was measured and rejected, because the best vector score for gibberish
+was *higher* than for a real query, so a cut-off would keep the noise and drop the
+real match.
 
 ```bash
 pliny setup      # downloads all-MiniLM-L6-v2 (86MB ONNX)
@@ -181,7 +194,7 @@ consistent snapshot and is safe to run while the server is up.
 ## Tests
 
 ```bash
-cargo test     # 134 tests — extractors, store, search, API, MCP, CLI, backup, import, feed
+cargo test     # 136 tests — extractors, store, search, API, MCP, CLI, backup, import, feed
 ```
 
 ## License

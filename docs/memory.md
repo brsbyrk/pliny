@@ -150,11 +150,19 @@ So: entity — yes; connected info — yes; **and time is not optional.**
 **Hermes' `holographic` memory provider** (local SQLite + FTS5 + entities +
 trust + HRR) proves the pattern works at this scale. Where this design differs:
 
-- Hermes stores **atomic facts** with a **feedback-trained trust score**; Pliny
-  stores **claims with evidence**, and trust is provenance (`author`, `confidence`).
+- Hermes stores **atomic facts** with a **feedback-trained trust score**; the
+  design here stores **claims with evidence**, where trust would be provenance
+  (`author`, plus a per-claim confidence). **Note:** a per-claim `confidence` is
+  new in this design. Pliny REMOVED the column of that name — it was never read,
+  and a stored `1.0` that nothing consults is worse than no field at all. Nothing
+  here is built; no column exists.
 - Hermes uses **HRR** (vector-symbolic) for compositional queries; this design
-  deliberately **skips HRR** — dense embeddings + the explicit typed graph cover
-  the need, and a VSA sits awkwardly in a single Rust binary.
+  deliberately **skips HRR** — dense embeddings cover the need, and a VSA sits
+  awkwardly in a single Rust binary. (It previously cited "the explicit typed
+  graph" as well; Pliny removed that graph, so it is not available to lean on. The
+  skip still holds, on embeddings and FTS5.)
 - **Worth stealing from Hermes:** asymmetric feedback (`+0.05` helpful / `−0.10`
   unhelpful), and automatic contradiction detection (shared entity + low
-  content similarity). Both map directly onto Pliny's provenance moat.
+  content similarity). Both map onto this design's claim model. They do NOT map
+  onto the shipped product: Pliny today has no claims table and no trust score, so
+  there is nothing for them to act on until this note is built.

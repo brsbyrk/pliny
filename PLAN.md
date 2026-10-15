@@ -60,7 +60,7 @@ Not proven: see `Unverified` in `out/REPORT-2026-10-14.md`.
    and deployment picture. — recommendation: **do it when either is next edited
    for another reason**, not as churn on its own.
 4. **A ratatui CLI mirroring the dashboard.** Deferred by the owner ("do it
-   later"). — recommendation: **skip until asked**, the 18 verbs already cover
+   later"). — recommendation: **skip until asked**, the CLI verbs already cover
    the surface and a TUI is a second UI to keep honest.
 5. **A similarity floor for the vector leg.** Measured to be harmful on the only
    data we have: gibberish scored +0.1408 against a real query's +0.0889. —
@@ -79,8 +79,12 @@ Not proven: see `Unverified` in `out/REPORT-2026-10-14.md`.
 
 ## How to verify
 
+Same gate as `AGENTS.md`, plus the canon check:
+
 ```sh
-cargo fmt --check && cargo clippy --all-targets && cargo test
+cargo test --all-features
+cargo clippy --all-targets --all-features -- -D warnings
+cargo fmt --all -- --check
 cd ui && npm run build
 ~/Workspace/brs/scripts/check.sh ~/Workspace/pliny
 ```

@@ -1,95 +1,57 @@
-# Pliny Architecture
+# Pliny — the commercial and deployment picture
 
-This document describes the full commercial architecture of Pliny — the
-open-source client and the closed-source sync service — with emphasis on the
-security model, since that is the product's core promise.
+Design lives in `SPEC.md`; this file covers what runs where, who pays, and how the
+two repos relate. Facts here have one home: the engine's invariants are in
+`SPEC.md`, operational procedure is in `self-hosting.md`.
 
 ## Open-core model
 
 Pliny is **open-core**. Everything that runs on your machine is open source
-(MIT); the hosted services that cost money to run are closed source.
+(MIT); the hosted service that costs money to run is closed source.
 
 | Component | Repo | License | Runs on |
 |---|---|---|---|
-| Pliny client (capture, search, dashboard, MCP) | `brsbyrk/pliny` | MIT | Your machine |
+| Pliny client (capture, search, dashboard, MCP, Telegram) | `brsbyrk/pliny` | MIT | Your machine |
 | Sync server (accounts, encrypted backup) | `brsbyrk/pliny-cloud` (private) | Proprietary | Hosted |
 
-The free, open-source client is a complete product by itself. The paid service
-adds **zero-knowledge backup/sync**: encrypted, versioned snapshots of your
-knowledge base, recoverable from any device.
+The free client is a complete product by itself. The paid service adds
+**zero-knowledge backup**: encrypted, versioned snapshots of your knowledge base,
+recoverable from any device.
 
-## System overview
+## The two components
 
 ```
 ┌─────────────────────────┐            ┌──────────────────────────┐
 │  Pliny client (open)     │            │  pliny-cloud (closed)    │
 │                         │   HTTPS    │                          │
-│  capture / search /     │ ──────────► │  auth (Argon2id)        │
+│  capture / search /     │ ──────────► │  auth (Argon2id)         │
 │  dashboard / MCP        │            │  blob storage (ciphertext)│
 │                         │ ◄────────── │  billing (subscription)  │
 │  zero-knowledge crypto  │            │                          │
 └─────────────────────────┘            └──────────────────────────┘
 ```
 
-The client and server are separate processes and separate repos. They
-communicate only over HTTPS via a small JSON/HTTP API. Neither has a compile-time
-dependency on the other; the client speaks to whatever sync-server URL the user
-configures (including a self-hosted one, if they choose to run the open client
-against their own server).
+Separate processes, separate repos, no compile-time dependency either way. The
+client speaks to whatever sync URL the user configures, including a self-hosted
+one. The crypto and the snapshot rules are invariants 5–7 in `SPEC.md`.
 
-## Zero-knowledge security model
+## Threat model
 
-The server **cannot read your data**. This is achieved by never sending the
-raw password and deriving two independent keys from it with domain-separated
-Argon2id:
+The server cannot read your data: the raw password is never sent, and two
+domain-separated Argon2id keys derive from it (encryption key on a random local
+salt, auth key on a fixed one). Only the auth key travels.
 
-```
-password ──┬── Argon2id(random local salt) ──► encryption key  → AES-256-GCM
-           │                                       (never leaves device)
-           └── Argon2id("pliny-auth-v1") ──────► auth key       → sent for login
-```
-
-- **Encryption key** — derives from the password + a random salt stored *only*
-  on your device. Used for AES-256-GCM encryption of the database.
-- **Auth key** — derives from the password + a fixed domain-separation salt.
-  This is the credential sent to the server for login. Because Argon2id is
-  one-way and the salts differ, a server that receives the auth key **cannot
-  derive the encryption key**.
-
-The server therefore stores only ciphertext. Even a full database leak on the
-server side reveals nothing about the content of backups.
-
-### Threat model
-
-| Actor | What they can access | What they cannot |
+| Actor | Can access | Cannot |
 |---|---|---|
 | Sync server (honest) | Ciphertext, account metadata | Plaintext — cannot decrypt |
 | Sync server (compromised) | Ciphertext + auth keys | Plaintext — auth key ≠ encryption key |
-| Network observer | Nothing (HTTPS/TLS required) | — |
+| Network observer | Nothing (TLS required) | — |
 
-**Requirement:** the sync server must be deployed behind TLS. The zero-knowledge
-guarantee assumes the auth key is not observable in transit.
+**Requirement:** TLS is assumed. A host with no authentication is a different
+matter — the dashboard API has none, so it binds loopback (see
+`self-hosting.md`).
 
-## Data flow — backup
-
-1. `pliny backup` (or dashboard "Backup now") prompts for the password.
-2. The client derives the encryption key and auth key.
-3. The client logs in (`POST /auth/login`) with email + auth key; receives a
-   session token.
-4. The client creates a consistent snapshot of the database with
-   `VACUUM INTO` (safe while the DB is open in WAL mode — unlike copying the
-   raw file).
-5. The snapshot is encrypted with AES-256-GCM (random nonce per backup).
-6. The ciphertext is uploaded (`POST /api/backup`) with the session token.
-
-## Data flow — restore
-
-1. The client logs in (email + auth key → session token).
-2. The client downloads the latest backup (`GET /api/backup/latest`).
-3. The client decrypts it with the encryption key.
-4. The decrypted database is written to the local data directory.
-
-## API contract
+## Sync server API
 
 ### Authentication
 
@@ -98,7 +60,7 @@ guarantee assumes the auth key is not observable in transit.
 | POST | `/auth/signup` | `{ email, password }` | `{ token }` |
 | POST | `/auth/login` | `{ email, password }` | `{ token }` |
 
-`password` is the hex-encoded auth key (never the raw password).
+`password` is the hex-encoded auth key, never the raw password.
 
 ### Backups (Bearer-token authenticated)
 
@@ -109,33 +71,32 @@ guarantee assumes the auth key is not observable in transit.
 | GET | `/api/backup/list` | List snapshot metadata |
 | DELETE | `/api/backup/:id` | Delete a snapshot |
 
+The client's own HTTP surface is documented in `self-hosting.md`.
+
 ## Billing (planned)
 
-The sync server has a `subscription` field on accounts, gated to `active` or
-`inactive`. Billing is pluggable and currently unimplemented. The settled plan:
+The sync server carries a `subscription` field on accounts, gated to `active` or
+`inactive`. Billing is pluggable and unimplemented. The settled plan:
 
-- **Paddle** as Merchant of Record — handles global sales tax, supports sellers
-  in Turkey. (Lemon Squeezy is excluded: Stripe-owned and migrating to Stripe
-  Managed Payments, which does not support Turkey.)
-- **Turkish şahıs şirketi** (sole proprietorship) receives the payouts. No US
-  entity required.
-- **Annual billing** recommended: Paddle's 5% + $0.50 flat fee makes sub-$10
-  monthly tiers uneconomical (~17.5% effective at $4/mo).
+- **Paddle** as Merchant of Record — handles global sales tax and supports sellers
+  in Turkey. (Lemon Squeezy is excluded: Stripe-owned, and its migration to Stripe
+  Managed Payments does not support Turkey.)
+- **Turkish şahıs şirketi** (sole proprietorship) receives payouts. No US entity.
+- **Annual billing**: Paddle's 5% + $0.50 flat fee makes sub-$10 monthly tiers
+  uneconomical (~17.5% effective at $4/mo).
 
-Flow: a Paddle checkout issues the subscription → a webhook notifies the sync
-server to flip `subscription` to `active` → the backup endpoints enforce the
-subscription on upload.
+Flow: a Paddle checkout issues the subscription → a webhook flips the field to
+`active` → the backup endpoints enforce it on upload.
 
 ## Repositories
 
-- **`brsbyrk/pliny`** — open-source client. Capture, hybrid search, provenance
-  graph, MCP server, dashboard, Telegram bot, and the zero-knowledge backup
-  client.
-- **`brsbyrk/pliny-cloud`** — private sync server. Accounts, session tokens,
+- **`brsbyrk/pliny`** — the open-source client: capture, hybrid search, collections,
+  MCP server, dashboard, Telegram bot, and the zero-knowledge backup client.
+- **`brsbyrk/pliny-cloud`** — the private sync server: accounts, session tokens,
   encrypted blob storage, billing hooks.
 
-## Future / deferred
+## Deferred
 
-A **memory layer** (stating facts rather than saving documents) is designed but
-**deferred** — see [`docs/memory.md`](memory.md). It is a different product and
-is gated on real user demand.
+A **memory layer** (stating facts rather than saving documents) is designed and
+**deferred** — see [`docs/memory.md`](memory.md). It is a different product, gated
+on real demand.

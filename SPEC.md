@@ -125,6 +125,24 @@ and the failure is loud in the browser. `docs/self-hosting.md` documents it.
 Adding a feature to one surface means adding it to the others in the same change.
 The CLI and MCP have no other way to reach it.
 
+## The document set
+
+The canon's six (`brs`, `conventions/documents.md`), and what each owns:
+
+| Document | Reader | Changes when |
+| --- | --- | --- |
+| `README.md` | a stranger | the entry point changes |
+| `AGENTS.md` | an agent working here | a rule or the layout changes; under 20,000 chars |
+| `SPEC.md` (this file) | someone changing the design | a decision changes |
+| `PLAN.md` | the next session | every session |
+| `out/REPORT-<date>.md` | the owner, weekly | every session that changes code |
+| `docs/` | someone going deep | as produced |
+
+`docs/` is the deep tier, below this file. `positioning.md` is canonical for what
+the product is for and who it is for; the rest are the commercial and operational
+picture. A fact has ONE home — where another document repeats one, it is a
+duplicate to delete, not redundancy.
+
 ## Related documents
 
 - `AGENTS.md` — working rules, layout, the gate.

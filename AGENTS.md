@@ -2,6 +2,8 @@
 
 > House rules: see the `brs` canon, `AGENT.md`. This file states ONLY what is true HERE.
 > Design record: `SPEC.md` (highest authority). Work plan: `PLAN.md`.
+> Keep this file under **20,000 characters** — above that the harness truncates it and an
+> agent never sees the middle. Check with `wc -c AGENTS.md`, never with a line count.
 
 ## What this is
 
@@ -12,16 +14,19 @@ embedded in the binary via `rust-embed`.
 ## Verification gate
 
 Run all of it before any push. Read exit codes — never a grep over the output.
+These are the canon's commands (`conventions/rust.md`), which are stricter than a
+plain `cargo clippy`: `--all-targets` is what lints the test crates.
 
 ```sh
-cargo fmt --check                       # must be clean
-cargo clippy --all-targets              # zero warnings; the crate denies lints
-cargo test                              # all tests, all targets
+cargo test --all-features
+cargo clippy --all-targets --all-features -- -D warnings
+cargo fmt --all -- --check
 cd ui && npm run build                  # tsc -b, then vite; UI must compile
 ```
 
 `cargo test` with no filter is the gate. A single `cargo test <name>` proves
-nothing about the rest.
+nothing about the rest. The current test count lives in `README.md` — do not
+repeat it here, or the two will disagree.
 
 **`cargo build` can skip a same-second edit** (`Finished in 0.37s`, no
 `Compiling` line). `touch` the file first, or confirm a `Compiling` line.
@@ -34,7 +39,7 @@ src/
   extractors/        web, x, youtube, github, reddit — ordered registry
   store/             SQLite (WAL), FTS5, embeddings, collections, schema + migrations
   search/            FTS5 query building, the ONNX embedder, RRF fusion
-  mcp/               MCP stdio server (11 tools)
+  mcp/               MCP stdio server — the tool set is listed in SPEC.md
   feed/              RSS/Atom monitor
   import/            browser, Pocket, Raindrop export parsers
   message_source/    Telegram bot, trait-based
@@ -82,7 +87,12 @@ and the library need goes in the library (`src/setup.rs` is the precedent).
   literally.
 - **Push only after the gate is green, and verify the push landed** — this
   branch has lost its upstream tracking once, and `git push` then produced a
-  hint instead of a push.
+  hint instead of a push. Confirm with `git ls-remote origin main` against
+  `git rev-parse HEAD`.
+- **A guard is not evidence until it has been seen red.** Revert the fix, watch
+  the test fail for the right reason, restore. Two guards here passed with their
+  fix removed — one because it asserted on a path the code never touched, one
+  because the store had been closed and the file it checked was already gone.
 
 ## House-rule exceptions
 
