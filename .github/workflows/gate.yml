@@ -1,0 +1,139 @@
+# The gate, run on every push to main and every pull request.
+#
+# Why this exists: the gate only ran when a person remembered to run it, so a
+# surface it could not see went unchecked. `browser-ext/` was in no gate and no
+# document, and its lint was failing with two real errors that nobody saw. A
+# check that depends on memory is the same shape as the deploy that shipped a
+# stale UI because its guard asked whether a directory existed.
+#
+# Shape follows `avlu/.github/workflows/ci.yml`, the other canon consumer. The
+# differences are all pliny's: the SPA must be built first, and the extension has
+# its own lint and e2e.
+#
+# NOT copied from avlu: its `cargo deny` step. `cargo deny` needs a `deny.toml`,
+# and pliny has none, so that step would fail on a policy file nobody has written.
+
+name: gate
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+# A private repo is billed by the minute: one run per ref, and a superseded run
+# dies instead of finishing.
+concurrency:
+  group: gate-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+env:
+  CARGO_TERM_COLOR: always
+
+jobs:
+  gate:
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+
+    steps:
+      - uses: actions/checkout@v4
+
+      # Node BEFORE cargo, and this is not a style choice. `build.rs` embeds
+      # `ui/dist` with rust-embed, and RustEmbed FAILS on a missing directory
+      # without emitting lint output -- so clippy would report a failure that
+      # names something other than the real cause.
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: npm
+          cache-dependency-path: |
+            ui/package-lock.json
+            browser-ext/package-lock.json
+
+      - name: ui deps (needed by the rust build)
+        working-directory: ui
+        run: npm ci
+
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          components: rustfmt, clippy
+
+      - uses: Swatinem/rust-cache@v2
+
+      # --locked on every cargo command: Cargo.lock is committed, and without it
+      # CI can resolve newer dependencies than the ones anything was tested with.
+      - name: fmt
+        run: cargo fmt --all -- --check
+
+      # --all-targets is the point: plain clippy does not lint the test crates.
+      - name: clippy
+        run: cargo clippy --all-targets --all-features --locked -- -D warnings
+
+      - name: test
+        run: cargo test --all-features --locked
+
+      - name: build the binary
+        run: cargo build --locked
+
+      # The extension is a shipped surface: Chromium + Firefox. Its checks live
+      # here because nothing else runs them.
+      - name: extension lint
+        working-directory: browser-ext
+        run: |
+          npm ci
+          npm run lint
+
+      # The model download is slow and needs the network, so keep it between
+      # runs. If it fails, `serve` logs a warning and starts anyway -- the
+      # server step is therefore robust to a flaky network.
+      - uses: actions/cache@v4
+        with:
+          path: ${{ runner.temp }}/pliny-models
+          key: pliny-model-all-MiniLM-L6-v2
+
+      # Runtime proof, which beats a test: start the real binary and let the
+      # extension's suite talk to it.
+      - name: start the server
+        env:
+          PLINY_DATA_DIR: ${{ runner.temp }}/pliny-data
+          PLINY_MODEL_DIR: ${{ runner.temp }}/pliny-models
+        run: |
+          mkdir -p "$PLINY_DATA_DIR" "$PLINY_MODEL_DIR"
+          ./target/debug/pliny serve > server.log 2>&1 &
+          for i in $(seq 1 40); do
+            if curl -sf http://127.0.0.1:3131/api/health > /dev/null; then
+              echo "server answered on 127.0.0.1:3131 after ${i}s"
+              exit 0
+            fi
+            sleep 1
+          done
+          echo "::error::the server never answered /api/health"
+          cat server.log
+          exit 1
+
+      # 127.0.0.1, not localhost. `serve` binds the IPv4 loopback, and a name
+      # lookup returns BOTH families (measured here: 127.0.0.1 and ::1, v4
+      # first) -- which one is tried first is the resolver's business. Naming
+      # the address removes that from the equation. The failure it prevents is
+      # not a red run: the live section would SKIP, and the suite would still
+      # print ALL PASS (measured -- see the guard below).
+      - name: extension e2e against the live binary
+        working-directory: browser-ext
+        env:
+          PLINY_TEST_SERVER: http://127.0.0.1:3131
+        run: |
+          set -o pipefail
+          npm test 2>&1 | tee e2e.log
+          # A suite that skips half of itself and then reports ALL PASS is the
+          # trap this step exists to close.
+          if grep -q "SKIP  live server section" e2e.log; then
+            echo "::error::the live section was SKIPPED -- half the suite did not run"
+            exit 1
+          fi
+          grep -q "ALL PASS" e2e.log
+
+      - name: server log
+        if: always()
+        run: cat server.log || true
