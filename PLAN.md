@@ -31,6 +31,10 @@ Proven by a green gate and by tests that have been seen to fail:
   binary over the real protocol.
 - **The API binds loopback** unless `PLINY_HOST` says otherwise; a non-loopback
   bind logs what it exposes. The server's unit sets it explicitly.
+- **CI runs the gate** on `main` and on pull requests
+  (`.github/workflows/gate.yml`), including a runtime step that starts the real
+  binary so the extension's live section runs rather than skipping. Green on the
+  commit that added it and on the one after.
 
 - **The always-on box serves the LAN dashboard**, and it opts in explicitly:
   `PLINY_HOST=0.0.0.0` in its unit. Deployed 2026-10-14 after 19 commits and
@@ -55,19 +59,14 @@ Not proven: see `Unverified` in `out/REPORT-2026-10-14.md`.
    first deploy. Left alone for now because making it fatal changes build
    behaviour on both machines. — recommendation: **do it**, the deploy cost is
    one `npm ci` and the silence is how a wrong dashboard reaches the owner.
-3. **Put the extension's lint and e2e in CI.** They are in the gate now, so they
-   run when a person runs the gate — nothing runs them automatically, and the
-   lint was red for an unknown length of time before this session. —
-   recommendation: **do it**, a gate that depends on remembering is the same
-   shape as the deploy that shipped a stale UI.
-4. **A ratatui CLI mirroring the dashboard.** Deferred by the owner ("do it
+3. **A ratatui CLI mirroring the dashboard.** Deferred by the owner ("do it
    later"). — recommendation: **skip until asked**, the CLI verbs already cover
    the surface and a TUI is a second UI to keep honest.
-5. **A similarity floor for the vector leg.** Measured to be harmful on the only
+4. **A similarity floor for the vector leg.** Measured to be harmful on the only
    data we have: gibberish scored +0.1408 against a real query's +0.0889. —
    recommendation: **skip**; `keyword_matches` gives the honesty a floor would be
    pretending to give. Revisit with a labelled corpus, not with an intuition.
-6. **`rated/` feedback loop** — nothing consumes a rating today. —
+5. **`rated/` feedback loop** — nothing consumes a rating today. —
    recommendation: **skip**, it is the same write-only shape as the removed graph.
 
 ## Open items
