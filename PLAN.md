@@ -55,10 +55,11 @@ Not proven: see `Unverified` in `out/REPORT-2026-10-14.md`.
    first deploy. Left alone for now because making it fatal changes build
    behaviour on both machines. — recommendation: **do it**, the deploy cost is
    one `npm ci` and the silence is how a wrong dashboard reaches the owner.
-3. **Reconcile `docs/architecture.md` with `SPEC.md`.** Engine design facts now
-   have one home in `SPEC.md`; `architecture.md` should keep only the commercial
-   and deployment picture. — recommendation: **do it when either is next edited
-   for another reason**, not as churn on its own.
+3. **Put the extension's lint and e2e in CI.** They are in the gate now, so they
+   run when a person runs the gate — nothing runs them automatically, and the
+   lint was red for an unknown length of time before this session. —
+   recommendation: **do it**, a gate that depends on remembering is the same
+   shape as the deploy that shipped a stale UI.
 4. **A ratatui CLI mirroring the dashboard.** Deferred by the owner ("do it
    later"). — recommendation: **skip until asked**, the CLI verbs already cover
    the surface and a TUI is a second UI to keep honest.
@@ -86,6 +87,7 @@ cargo test --all-features
 cargo clippy --all-targets --all-features -- -D warnings
 cargo fmt --all -- --check
 cd ui && npm run build
+cd browser-ext && npm run lint && npm test
 ~/Workspace/brs/scripts/check.sh ~/Workspace/pliny
 ```
 

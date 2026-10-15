@@ -1,7 +1,12 @@
 {
   "$schema": "../ui/node_modules/oxlint/configuration_schema.json",
-  "plugins": ["oxc"],
-  "ignorePatterns": ["node_modules/**", "package-lock.json"],
+  "plugins": [
+    "oxc"
+  ],
+  "ignorePatterns": [
+    "node_modules/**",
+    "package-lock.json"
+  ],
   "env": {
     "browser": true,
     "webextensions": true
@@ -12,5 +17,16 @@
     "eqeqeq": "error",
     "no-var": "error",
     "prefer-const": "error"
-  }
+  },
+  "overrides": [
+    {
+      "files": [
+        "test/**/*.mjs",
+        "test/**/*.js"
+      ],
+      "env": {
+        "node": true
+      }
+    }
+  ]
 }

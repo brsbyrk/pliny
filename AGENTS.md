@@ -22,11 +22,17 @@ cargo test --all-features
 cargo clippy --all-targets --all-features -- -D warnings
 cargo fmt --all -- --check
 cd ui && npm run build                  # tsc -b, then vite; UI must compile
+cd browser-ext && npm run lint && npm test   # the extension ships too
 ```
 
 `cargo test` with no filter is the gate. A single `cargo test <name>` proves
 nothing about the rest. The current test count lives in `README.md` — do not
 repeat it here, or the two will disagree.
+
+**Every surface in the gate, or it rots.** `browser-ext/` is a shipped surface
+(Chrome, Edge, Brave, Firefox) with its own `oxlint` and an e2e suite, and it was
+in NO gate and NO doc: its lint was failing with two real errors and nothing ever
+reported it. **A surface the gate cannot see is a surface nobody checks.**
 
 **`cargo build` can skip a same-second edit** (`Finished in 0.37s`, no
 `Compiling` line). `touch` the file first, or confirm a `Compiling` line.
@@ -48,6 +54,7 @@ src/
   commands.rs        CLI implementations (BINARY ONLY — see below)
   config.rs          every env var and default; `db_path` names the DB file
   setup.rs           ONNX model download
+browser-ext/         the browser extension (Chromium + Firefox); own lint + e2e
 ui/
   src/App.tsx        the whole dashboard
   src/components/ui/ shadcn primitives — generated, do not hand-edit
