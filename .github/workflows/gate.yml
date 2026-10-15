@@ -56,6 +56,13 @@ jobs:
         working-directory: ui
         run: npm ci
 
+      # `stable`, per the canon (rust/rust-toolchain.toml: tracked, not pinned).
+      # Consequence to expect: a new stable can redden this WITHOUT a code
+      # change, because clippy adds lints. That happened on the first run -- 1.99
+      # added `double_must_use`, which fires on `#[async_trait]` output, and the
+      # local install was four months behind. Fix the lint; do NOT pin backwards
+      # to make it green. Update locally first (`rustup update stable`) or you
+      # cannot reproduce the failure you are being shown.
       - uses: dtolnay/rust-toolchain@stable
         with:
           components: rustfmt, clippy
