@@ -2,11 +2,11 @@
 
 use anyhow::Result;
 use axum::{
+    Router,
     extract::{Query, State},
-    http::{header, StatusCode},
+    http::{StatusCode, header},
     response::{IntoResponse, Json, Response},
     routing::{delete, get, post},
-    Router,
 };
 use rust_embed::RustEmbed;
 use serde::Deserialize;
@@ -93,7 +93,9 @@ pub async fn serve(config: &Config) -> Result<()> {
                 .ok()
                 .map(Arc::new),
             Err(e) => {
-                tracing::warn!("Model download failed ({e}); falling back to keyword search. Run `pliny setup` to retry.");
+                tracing::warn!(
+                    "Model download failed ({e}); falling back to keyword search. Run `pliny setup` to retry."
+                );
                 None
             }
         }

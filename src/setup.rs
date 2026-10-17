@@ -13,9 +13,18 @@ pub async fn ensure_model(config: &crate::config::Config) -> Result<bool> {
     let client = reqwest::Client::new();
 
     let files = [
-        ("model.onnx", "https://huggingface.co/onnx-community/all-MiniLM-L6-v2-ONNX/resolve/main/onnx/model.onnx"),
-        ("model.onnx_data", "https://huggingface.co/onnx-community/all-MiniLM-L6-v2-ONNX/resolve/main/onnx/model.onnx_data"),
-        ("tokenizer.json", "https://huggingface.co/sentence-transformers/all-MiniLM-L6-v2/resolve/main/tokenizer.json"),
+        (
+            "model.onnx",
+            "https://huggingface.co/onnx-community/all-MiniLM-L6-v2-ONNX/resolve/main/onnx/model.onnx",
+        ),
+        (
+            "model.onnx_data",
+            "https://huggingface.co/onnx-community/all-MiniLM-L6-v2-ONNX/resolve/main/onnx/model.onnx_data",
+        ),
+        (
+            "tokenizer.json",
+            "https://huggingface.co/sentence-transformers/all-MiniLM-L6-v2/resolve/main/tokenizer.json",
+        ),
     ];
 
     for (name, url) in files {

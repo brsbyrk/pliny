@@ -5,7 +5,7 @@
 //! writes responses to stdout, one message per line.
 
 use anyhow::Result;
-use serde_json::{json, Value};
+use serde_json::{Value, json};
 use std::io::{BufRead, Write};
 use std::sync::Arc;
 

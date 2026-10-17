@@ -5,4 +5,4 @@ mod traits;
 mod types;
 
 pub use traits::Extractor;
-pub use types::{truncate_chars, Author, Entry, EntryId, SourceType};
+pub use types::{Author, Entry, EntryId, SourceType, truncate_chars};

@@ -17,7 +17,7 @@
 //! env-selected model (`PLINY_EMBED_MODEL`) or `all-MiniLM-L6-v2`.
 
 use anyhow::Result;
-use pliny::search::{Embedder, DEFAULT_MODEL, MODEL_ENV};
+use pliny::search::{DEFAULT_MODEL, Embedder, MODEL_ENV};
 use std::path::{Path, PathBuf};
 
 /// How a pair is categorised.

@@ -1,7 +1,10 @@
 [package]
 name = "pliny"
 version = "0.1.0"
-edition = "2021"
+edition = "2024"
+# In step with clippy.toml `msrv`, which the canon requires. Edition 2024 needs
+# 1.85; the house floor is 1.87, and it was absent from this manifest entirely.
+rust-version = "1.87"
 description = "Personal knowledge engine — capture anything, search everything, single binary"
 license = "MIT"
 repository = "https://github.com/brsbyrk/pliny"

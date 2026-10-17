@@ -13,7 +13,7 @@
 //! `token_type_ids`) and either a pooled (`[batch, hidden]`) or token-level
 //! (`[batch, seq, hidden]`) embedding output.
 
-use anyhow::{anyhow, Result};
+use anyhow::{Result, anyhow};
 use ort::value::{DynValue, Shape, Tensor};
 use std::path::Path;
 use std::sync::Mutex;

@@ -196,9 +196,11 @@ mod tests {
 
         let monitor = FeedMonitor::from_file(&path, 3600, None).unwrap();
         assert_eq!(monitor.feeds.len(), 2);
-        assert!(monitor
-            .feeds
-            .contains(&"https://blog1.com/feed.xml".to_string()));
+        assert!(
+            monitor
+                .feeds
+                .contains(&"https://blog1.com/feed.xml".to_string())
+        );
         assert!(monitor.feeds.contains(&"https://blog2.com/rss".to_string()));
 
         let _ = std::fs::remove_file(&path);

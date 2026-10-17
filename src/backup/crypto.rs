@@ -6,7 +6,7 @@
 
 use aes_gcm::aead::{Aead, KeyInit};
 use aes_gcm::{Aes256Gcm, Nonce};
-use anyhow::{bail, Result};
+use anyhow::{Result, bail};
 use argon2::Argon2;
 use rand::RngCore;
 

@@ -61,7 +61,7 @@ fn install_database(db_path: &std::path::Path, plaintext: &[u8]) -> Result<()> {
 
 use std::path::{Path, PathBuf};
 
-use anyhow::{bail, Context, Result};
+use anyhow::{Context, Result, bail};
 use serde::{Deserialize, Serialize};
 
 /// The account's sync-server credentials (stored locally, plaintext password never persisted).

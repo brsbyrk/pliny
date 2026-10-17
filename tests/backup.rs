@@ -19,8 +19,8 @@
 //! body a client uploaded, and a fixed body chosen by the test is exactly the
 //! kind of assumption that hid the bug.
 
-use pliny::backup::crypto;
 use pliny::backup::SyncConfig;
+use pliny::backup::crypto;
 use pliny::core::{Entry, EntryId, SourceType};
 use pliny::store::Store;
 use std::io::{Read, Write};
