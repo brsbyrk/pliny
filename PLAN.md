@@ -31,6 +31,13 @@ Proven by a green gate and by tests that have been seen to fail:
   binary over the real protocol.
 - **The API binds loopback** unless `PLINY_HOST` says otherwise; a non-loopback
   bind logs what it exposes. The server's unit sets it explicitly.
+- **The crate is edition 2024** with `rust-version = "1.87"`, in step with
+  `clippy.toml`'s `msrv`. Nothing source-breaking was needed; verified at runtime
+  that the tightened temporary scopes did not disturb the store's single lock
+  (40 concurrent requests, 40/40) or restart persistence.
+- **A failed dashboard build fails the build.** `build.rs` used to warn and carry
+  on, which is how a stale UI shipped in a green binary. Falsified: broken UI ->
+  `cargo build` exits 101; healthy -> 0.
 - **CI runs the gate** on `main` and on pull requests
   (`.github/workflows/gate.yml`), including a runtime step that starts the real
   binary so the extension's live section runs rather than skipping. Green on the
@@ -54,19 +61,14 @@ Not proven: see `Unverified` in `out/REPORT-2026-10-14.md`.
    four HTTP endpoints that drive them are not, and one of them (`sync_backup`)
    changed this session. — recommendation: **do it**, it is the last untested
    surface and the change was recent.
-2. **Make `build.rs` fail when the UI build fails.** It merely warns, so a stale
-   `ui/dist` ships inside a green binary — which is exactly what happened on the
-   first deploy. Left alone for now because making it fatal changes build
-   behaviour on both machines. — recommendation: **do it**, the deploy cost is
-   one `npm ci` and the silence is how a wrong dashboard reaches the owner.
-3. **A ratatui CLI mirroring the dashboard.** Deferred by the owner ("do it
+2. **A ratatui CLI mirroring the dashboard.** Deferred by the owner ("do it
    later"). — recommendation: **skip until asked**, the CLI verbs already cover
    the surface and a TUI is a second UI to keep honest.
-4. **A similarity floor for the vector leg.** Measured to be harmful on the only
+3. **A similarity floor for the vector leg.** Measured to be harmful on the only
    data we have: gibberish scored +0.1408 against a real query's +0.0889. —
    recommendation: **skip**; `keyword_matches` gives the honesty a floor would be
    pretending to give. Revisit with a labelled corpus, not with an intuition.
-5. **`rated/` feedback loop** — nothing consumes a rating today. —
+4. **`rated/` feedback loop** — nothing consumes a rating today. —
    recommendation: **skip**, it is the same write-only shape as the removed graph.
 
 ## Open items
