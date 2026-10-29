@@ -21,13 +21,20 @@ plain `cargo clippy`: `--all-targets` is what lints the test crates.
 cargo test --all-features
 cargo clippy --all-targets --all-features -- -D warnings
 cargo fmt --all -- --check
-cd ui && npm run build                  # tsc -b, then vite; UI must compile
+cd ui && npx tsc --noEmit && npm run build   # config diagnostics, then the real build
 cd browser-ext && npm run lint && npm test   # the extension ships too
 ```
 
 `cargo test` with no filter is the gate. A single `cargo test <name>` proves
 nothing about the rest. The current test count lives in `README.md` — do not
 repeat it here, or the two will disagree.
+
+**`tsc -b` and `tsc --noEmit` do different jobs, so the gate runs both.** `tsc -b`
+reads the REFERENCED project configs and type-checks them; it never reports a
+diagnostic against the root solution file. `tsc --noEmit` over that file type-checks
+nothing (it has `files: []`) but DOES report configuration problems — which is how a
+deprecated `baseUrl` (TS5101, fatal in TypeScript 7) sat invisible while every build
+passed. Neither command covers the other.
 
 **Every surface in the gate, or it rots.** `browser-ext/` is a shipped surface
 (Chrome, Edge, Brave, Firefox) with its own `oxlint` and an e2e suite, and it was

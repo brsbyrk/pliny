@@ -81,6 +81,15 @@ jobs:
       - name: test
         run: cargo test --all-features --locked
 
+      # `tsc -b` (inside `npm run build`) never reports a diagnostic against the
+      # root SOLUTION tsconfig, so a deprecated option there stays invisible while
+      # every build passes. That is exactly how `baseUrl` (TS5101, fatal in TS 7)
+      # survived. `tsc --noEmit` type-checks nothing on a solution file -- it reads
+      # configuration only -- which is the gap this closes.
+      - name: typecheck config (tsc --noEmit)
+        working-directory: ui
+        run: npx tsc --noEmit
+
       - name: build the binary
         run: cargo build --locked
 
