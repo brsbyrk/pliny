@@ -5,6 +5,9 @@
 )]
 //! Integration tests for server API endpoints.
 
+mod common;
+
+use common::{Sync, entry, sidecar, tmp_dir};
 use httpmock::prelude::*;
 use pliny::core::{Entry, EntryId, SourceType};
 use pliny::store::Store;
@@ -182,4 +185,306 @@ async fn ingest_duplicate() {
     assert_eq!(j1["status"], "ingested");
     let (_, j2) = req_json(&app, "POST", "/api/ingest/add-url", Some(body)).await;
     assert_eq!(j2["status"], "duplicate");
+}
+
+// ─────────────────────────────── sync endpoints ───────────────────────────────
+//
+// These four routes are the dashboard's only path to backup and restore, and
+// none of them had a test. The store is FILE-backed here on purpose:
+// `/api/sync/backup` snapshots the database at `config::db_path(&data_dir)`, so
+// an in-memory store would produce a backup of nothing and every assertion
+// below would still pass.
+
+/// An app whose database is a real file inside a temp data directory.
+fn app_on_disk(tag: &str) -> (axum::Router, std::path::PathBuf, std::sync::Arc<Store>) {
+    let dir = tmp_dir(tag);
+    let store = std::sync::Arc::new(Store::open(&pliny::config::db_path(&dir)).unwrap());
+    let app = pliny::server::router(std::sync::Arc::new(pliny::server::AppState {
+        store: std::sync::Arc::clone(&store),
+        embedder: None,
+        data_dir: dir.clone(),
+    }));
+    (app, dir, store)
+}
+
+/// Point the app at a sync server, the way a completed `/api/sync/account` does.
+fn configure(dir: &std::path::Path, base_url: &str) {
+    let cfg = pliny::backup::SyncConfig {
+        server_url: base_url.trim_end_matches('/').to_string(),
+        email: "test@example.com".into(),
+        salt: pliny::backup::crypto::generate_salt().to_vec(),
+    };
+    pliny::backup::save_config(dir, &cfg).unwrap();
+}
+
+#[tokio::test]
+async fn sync_status_reports_whether_an_account_is_configured() {
+    let (app, dir, _store) = app_on_disk("sync-status");
+
+    let (status, body) = req_json(&app, "GET", "/api/sync/status", None).await;
+    assert_eq!(status, 200, "status must answer before anything is set up");
+    assert_eq!(body["configured"], false, "a fresh install has no account");
+
+    configure(&dir, "http://127.0.0.1:9");
+    let (status, body) = req_json(&app, "GET", "/api/sync/status", None).await;
+    assert_eq!(status, 200);
+    assert_eq!(
+        body["configured"], true,
+        "saving a config must change the answer"
+    );
+}
+
+/// A corrupt `sync.json` reads as "not configured" instead of an error.
+///
+/// Pinned because it is a choice, not an accident: `sync_status` maps a load
+/// failure to `false`. The consequence is worth stating — the dashboard then
+/// offers to create an account, and doing so mints a NEW salt, which makes
+/// every existing backup undecryptable with the password the user still has.
+#[tokio::test]
+async fn a_corrupt_sync_config_reads_as_not_configured() {
+    let (app, dir, _store) = app_on_disk("sync-corrupt");
+    std::fs::write(dir.join("sync.json"), "this is not json").unwrap();
+
+    let (status, body) = req_json(&app, "GET", "/api/sync/status", None).await;
+    assert_eq!(status, 200, "status must not 500 on a bad config file");
+    assert_eq!(body["configured"], false);
+}
+
+/// Read `sync.json` back as JSON, so the tests assert on what was SAVED rather
+/// than on what the handler returned.
+fn saved_config(dir: &std::path::Path) -> serde_json::Value {
+    let raw = std::fs::read_to_string(dir.join("sync.json")).unwrap();
+    serde_json::from_str(&raw).unwrap()
+}
+
+#[tokio::test]
+async fn sync_account_registers_and_saves_a_normalised_config() {
+    let server = Sync::start();
+    let (app, dir, _store) = app_on_disk("sync-account");
+    let body = serde_json::json!({
+        "server_url": format!("{}/", server.base_url),
+        "email": "  Test@Example.COM ",
+        "password": "long enough password",
+    });
+
+    let (status, j) = req_json(&app, "POST", "/api/sync/account", Some(body.to_string())).await;
+    assert_eq!(status, 200);
+    assert_eq!(j["configured"], true);
+
+    let saved = saved_config(&dir);
+    assert_eq!(
+        saved["email"], "test@example.com",
+        "the email must be trimmed and lowercased, or login uses a different account"
+    );
+    assert_eq!(
+        saved["server_url"], server.base_url,
+        "a trailing slash must be trimmed, or every path below it doubles"
+    );
+    assert!(
+        !saved["salt"].as_array().unwrap().is_empty(),
+        "a salt must be generated, or the key is unsalted"
+    );
+}
+
+#[tokio::test]
+async fn sync_account_accepts_eight_characters_and_rejects_seven() {
+    let server = Sync::start();
+
+    // The boundary: the handler tests `len() < 8`.
+    let (app, dir, _store) = app_on_disk("sync-pw-7");
+    let body = serde_json::json!({
+        "server_url": server.base_url, "email": "a@b.co", "password": "1234567",
+    });
+    let (status, _) = req_json(&app, "POST", "/api/sync/account", Some(body.to_string())).await;
+    assert_eq!(status, 400, "seven characters must be rejected");
+    assert!(
+        !dir.join("sync.json").exists(),
+        "a rejected signup must not leave a config behind"
+    );
+
+    let (app, dir, _store) = app_on_disk("sync-pw-8");
+    let body = serde_json::json!({
+        "server_url": server.base_url, "email": "a@b.co", "password": "12345678",
+    });
+    let (status, _) = req_json(&app, "POST", "/api/sync/account", Some(body.to_string())).await;
+    assert_eq!(status, 200, "eight characters must be accepted");
+    assert!(
+        dir.join("sync.json").exists(),
+        "an accepted signup must save"
+    );
+}
+
+#[tokio::test]
+async fn sync_account_reports_an_upstream_failure_and_saves_nothing() {
+    let server = Sync::start();
+    server.reject_signups();
+    let (app, dir, _store) = app_on_disk("sync-signup-refused");
+    let body = serde_json::json!({
+        "server_url": server.base_url, "email": "a@b.co", "password": "long enough password",
+    });
+
+    let (status, _) = req_json(&app, "POST", "/api/sync/account", Some(body.to_string())).await;
+    assert_eq!(status, 502, "an upstream signup failure is a bad gateway");
+    assert!(
+        !dir.join("sync.json").exists(),
+        "a failed signup must not leave a config that points at no account"
+    );
+}
+
+#[tokio::test]
+async fn sync_backup_and_restore_require_a_configured_account() {
+    let (app, _dir, _store) = app_on_disk("sync-unconfigured");
+    let body = serde_json::json!({ "password": "long enough password" }).to_string();
+
+    let (status, _) = req_json(&app, "POST", "/api/sync/backup", Some(body.clone())).await;
+    assert_eq!(
+        status, 412,
+        "no account is a precondition failure, not a 500"
+    );
+    let (status, _) = req_json(&app, "POST", "/api/sync/restore", Some(body)).await;
+    assert_eq!(
+        status, 412,
+        "no account is a precondition failure, not a 500"
+    );
+}
+
+#[tokio::test]
+async fn sync_backup_uploads_ciphertext_not_the_database() {
+    let server = Sync::start();
+    let (app, dir, store) = app_on_disk("sync-backup");
+    for i in 0..3 {
+        store.insert(&entry(&format!("b{i}"))).unwrap();
+    }
+    // The store is still OPEN, which is the state `pliny serve` is always in.
+    let db = pliny::config::db_path(&dir);
+    assert!(
+        sidecar(&db, "wal").exists(),
+        "the writes should still be in the write-ahead log"
+    );
+    configure(&dir, &server.base_url);
+
+    let body = serde_json::json!({ "password": "long enough password" }).to_string();
+    let (status, j) = req_json(&app, "POST", "/api/sync/backup", Some(body)).await;
+    assert_eq!(
+        status, 200,
+        "the endpoint must drive the backup to completion"
+    );
+    assert_eq!(j["backed_up"], true);
+
+    let uploaded = server.uploaded();
+    assert!(
+        !uploaded.is_empty(),
+        "the endpoint must upload the ciphertext it produced"
+    );
+    assert!(
+        !uploaded.starts_with(b"SQLite format 3"),
+        "the upload must be ciphertext: a raw database upload would send the user's \
+         notes to the server in the clear"
+    );
+}
+
+#[tokio::test]
+async fn sync_restore_brings_back_every_row() {
+    let server = Sync::start();
+    let dir = tmp_dir("sync-round-trip");
+    let db = pliny::config::db_path(&dir);
+    let pw = serde_json::json!({ "password": "long enough password" }).to_string();
+    let rows = 4;
+
+    {
+        // A server holding four rows, with the store OPEN while it backs up.
+        let store = std::sync::Arc::new(Store::open(&db).unwrap());
+        for i in 0..rows {
+            store.insert(&entry(&format!("r{i}"))).unwrap();
+        }
+        let app = pliny::server::router(std::sync::Arc::new(pliny::server::AppState {
+            store,
+            embedder: None,
+            data_dir: dir.clone(),
+        }));
+        configure(&dir, &server.base_url);
+        let (status, _) = req_json(&app, "POST", "/api/sync/backup", Some(pw.clone())).await;
+        assert_eq!(status, 200);
+    }
+
+    // The machine is lost: the database and both sidecars are gone.
+    let _ = std::fs::remove_file(&db);
+    let _ = std::fs::remove_file(sidecar(&db, "wal"));
+    let _ = std::fs::remove_file(sidecar(&db, "shm"));
+    assert!(!db.exists(), "the local database should be gone");
+
+    {
+        // A fresh process restoring. Its store is deliberately in-memory and
+        // irrelevant: `sync_restore` works from `data_dir` alone, and using the
+        // file-backed store here would put a SQLite handle on the very file the
+        // restore is writing.
+        let app = pliny::server::router(std::sync::Arc::new(pliny::server::AppState {
+            store: std::sync::Arc::new(Store::open_in_memory().unwrap()),
+            embedder: None,
+            data_dir: dir.clone(),
+        }));
+        let (status, j) = req_json(&app, "POST", "/api/sync/restore", Some(pw)).await;
+        assert_eq!(
+            status, 200,
+            "the endpoint must drive the restore to completion"
+        );
+        assert_eq!(j["restored"], true);
+    }
+
+    let recovered = Store::open(&db).unwrap();
+    assert_eq!(
+        recovered.count().unwrap(),
+        rows,
+        "every committed row must come back, including the ones that were only in \
+         the write-ahead log when the backup ran"
+    );
+    // The stale-WAL guarantee is proven in `tests/backup.rs`, where the store can
+    // be held OPEN across the restore — closing it here would checkpoint and
+    // delete the WAL, making the assertion pass whatever the code did.
+}
+
+#[tokio::test]
+async fn sync_restore_fails_on_a_wrong_password_and_leaves_the_database_alone() {
+    let server = Sync::start();
+    let dir = tmp_dir("sync-restore-wrong-pw");
+    let db = pliny::config::db_path(&dir);
+    let pw = serde_json::json!({ "password": "long enough password" }).to_string();
+
+    {
+        let store = std::sync::Arc::new(Store::open(&db).unwrap());
+        store.insert(&entry("keep-me")).unwrap();
+        let app = pliny::server::router(std::sync::Arc::new(pliny::server::AppState {
+            store,
+            embedder: None,
+            data_dir: dir.clone(),
+        }));
+        configure(&dir, &server.base_url);
+        let (status, _) = req_json(&app, "POST", "/api/sync/backup", Some(pw)).await;
+        assert_eq!(status, 200);
+    }
+
+    let before = std::fs::read(&db).unwrap();
+    server.reject_logins();
+
+    let app = pliny::server::router(std::sync::Arc::new(pliny::server::AppState {
+        store: std::sync::Arc::new(Store::open_in_memory().unwrap()),
+        embedder: None,
+        data_dir: dir.clone(),
+    }));
+    let (status, _) = req_json(
+        &app,
+        "POST",
+        "/api/sync/restore",
+        Some(serde_json::json!({ "password": "wrong password" }).to_string()),
+    )
+    .await;
+    assert!(
+        status >= 500,
+        "a refused login surfaces as a server error here, not a success: got {status}"
+    );
+    assert_eq!(
+        std::fs::read(&db).unwrap(),
+        before,
+        "a failed restore must leave the local database byte-for-byte untouched"
+    );
 }

@@ -38,6 +38,16 @@ Proven by a green gate and by tests that have been seen to fail:
 - **A failed dashboard build fails the build.** `build.rs` used to warn and carry
   on, which is how a stale UI shipped in a green binary. Falsified: broken UI ->
   `cargo build` exits 101; healthy -> 0.
+- **The four `/api/sync/*` endpoints have tests** (`tests/api.rs`, 9 of them),
+  driven through the router against a hand-written sync server that hands back
+  what was actually uploaded. They run on a FILE-backed store, because
+  `/api/sync/backup` snapshots `config::db_path(&data_dir)` and an in-memory one
+  would back up nothing while every assertion passed. Falsified: reintroducing
+  the old raw-copy snapshot inside `snapshot()` makes the round trip restore
+  **0 rows instead of 4**. Also pinned: the upload is ciphertext, not a raw
+  database (a raw one starts with `SQLite format 3`); 7-character passwords are
+  rejected and 8 accepted; a failed signup leaves no `sync.json`; the email is
+  lowercased and a trailing `/` trimmed.
 - **CI runs the gate** on `main` and on pull requests
   (`.github/workflows/gate.yml`), including a runtime step that starts the real
   binary so the extension's live section runs rather than skipping. Green on the
@@ -57,18 +67,14 @@ Not proven: see `Unverified` in `out/REPORT-2026-10-14.md`.
 
 ## Next, numbered
 
-1. **Add tests for `/api/sync/*`.** The backup/restore paths are covered, the
-   four HTTP endpoints that drive them are not, and one of them (`sync_backup`)
-   changed this session. — recommendation: **do it**, it is the last untested
-   surface and the change was recent.
-2. **A ratatui CLI mirroring the dashboard.** Deferred by the owner ("do it
+1. **A ratatui CLI mirroring the dashboard.** Deferred by the owner ("do it
    later"). — recommendation: **skip until asked**, the CLI verbs already cover
    the surface and a TUI is a second UI to keep honest.
-3. **A similarity floor for the vector leg.** Measured to be harmful on the only
+2. **A similarity floor for the vector leg.** Measured to be harmful on the only
    data we have: gibberish scored +0.1408 against a real query's +0.0889. —
    recommendation: **skip**; `keyword_matches` gives the honesty a floor would be
    pretending to give. Revisit with a labelled corpus, not with an intuition.
-4. **`rated/` feedback loop** — nothing consumes a rating today. —
+3. **`rated/` feedback loop** — nothing consumes a rating today. —
    recommendation: **skip**, it is the same write-only shape as the removed graph.
 
 ## Open items
