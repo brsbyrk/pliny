@@ -1014,7 +1014,13 @@ export default function App() {
 
       {/* Detail dialog */}
       <Dialog open={!!detail} onOpenChange={(open) => { if (!open) { setDetail(null); setDetailContent(null); setRelated(null); } }}>
-        <DialogContent className={`${hasSidebar ? 'w-[min(1040px,94vw)]' : 'w-[min(760px,94vw)]'} max-w-none h-[min(720px,88vh)] max-h-[88vh] p-0 gap-0 flex flex-col overflow-hidden`}>
+        {/* `sm:max-w-none` is REQUIRED, not decoration. The primitive ships
+            `sm:max-w-lg`, and an unqualified `max-w-none` loses to a
+            breakpoint-qualified rule — so this dialog rendered at 512px on every
+            desktop while asking for 1040px, squeezing the reading pane to ~200px
+            and squeezing the 68ch measure out of existence. Same failure shape as
+            a `variant` beating a className override. */}
+        <DialogContent className={`${hasSidebar ? 'w-[min(1200px,94vw)]' : 'w-[min(920px,94vw)]'} max-w-none sm:max-w-none h-[min(900px,92vh)] max-h-[92vh] p-0 gap-0 flex flex-col overflow-hidden`}>
           {detail && (
             <>
               {/* Title bar: title left, actions right, on one 56px line */}
@@ -1029,19 +1035,19 @@ export default function App() {
                     className={`h-7 gap-1.5 px-2 text-xs ${detail.starred ? 'text-yellow-400 hover:text-yellow-400' : 'text-muted-foreground hover:text-foreground'}`}
                     title={detail.starred ? 'Remove from favorites' : 'Add to favorites'}>
                     <Star className="h-3.5 w-3.5" fill={detail.starred ? 'currentColor' : 'none'} />
-                    {detail.starred ? 'Favorited' : 'Favorite'}
+                    <span className="hidden sm:inline">{detail.starred ? 'Favorited' : 'Favorite'}</span>
                   </Button>
                   <Button
                     variant="ghost" size="sm"
                     onClick={() => { setEditing(true); setEditTitle(detail.title); setEditContent(detailContent || ''); }}
                     className="h-7 gap-1.5 px-2 text-xs text-muted-foreground hover:text-foreground">
-                    <Pencil className="h-3.5 w-3.5" /> Edit
+                    <Pencil className="h-3.5 w-3.5" /> <span className="hidden sm:inline">Edit</span>
                   </Button>
                   <Button
                     variant="ghost" size="sm"
                     onClick={() => setPendingDelete({ kind: 'entry', id: detail.id, label: detail.title })}
                     className="h-7 gap-1.5 px-2 text-xs text-muted-foreground hover:text-red-400">
-                    <Trash2 className="h-3.5 w-3.5" /> Delete
+                    <Trash2 className="h-3.5 w-3.5" /> <span className="hidden sm:inline">Delete</span>
                   </Button>
                 </div>
               </div>
