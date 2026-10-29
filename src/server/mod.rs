@@ -709,10 +709,24 @@ struct SyncPasswordBody {
 
 /// Report whether a sync account is configured.
 async fn sync_status(State(state): State<Arc<AppState>>) -> Json<serde_json::Value> {
-    let configured = crate::backup::load_config(&state.data_dir)
-        .map(|c| c.is_some())
-        .unwrap_or(false);
-    Json(serde_json::json!({ "configured": configured }))
+    match crate::backup::load_config(&state.data_dir) {
+        Ok(Some(_)) => Json(serde_json::json!({ "configured": true, "state": "ready" })),
+        Ok(None) => Json(serde_json::json!({ "configured": false, "state": "unconfigured" })),
+        // A config that EXISTS but will not parse used to be reported as
+        // "not configured", which is the one answer that loses data: the
+        // dashboard then offers to create an account, and creating one mints a
+        // new salt, making every backup the user already has undecryptable.
+        // Name the state, and name the file, so the panel can say what to move.
+        Err(e) => {
+            tracing::error!("the sync config exists but cannot be read: {e}");
+            Json(serde_json::json!({
+                "configured": false,
+                "state": "corrupt",
+                "detail": e.to_string(),
+                "path": state.data_dir.join("sync.json").display().to_string(),
+            }))
+        }
+    }
 }
 
 /// Configure + register the sync account.
@@ -722,6 +736,15 @@ async fn sync_account(
 ) -> Result<Json<serde_json::Value>, StatusCode> {
     if body.password.len() < 8 {
         return Err(StatusCode::BAD_REQUEST);
+    }
+    // An unreadable config still holds the salt the user's existing backups were
+    // encrypted with. Overwriting it mints a new salt and makes those backups
+    // permanently unreadable, so refuse instead of helpfully destroying them.
+    // `load_config` returns Ok(None) when the file is simply absent, which is
+    // the only case that may proceed.
+    if let Err(e) = crate::backup::load_config(&state.data_dir) {
+        tracing::error!("refusing to overwrite an unreadable sync config: {e}");
+        return Err(StatusCode::CONFLICT);
     }
     let cfg = crate::backup::SyncConfig {
         server_url: body.server_url.trim_end_matches('/').to_string(),

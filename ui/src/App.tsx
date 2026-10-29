@@ -172,7 +172,11 @@ export default function App() {
   const [noteTitle, setNoteTitle] = useState('');
   const [savingNote, setSavingNote] = useState(false);
   const [syncOpen, setSyncOpen] = useState(false);
-  const [syncConfigured, setSyncConfigured] = useState(false);
+  // Three states, not a bool. "unconfigured" and "corrupt" look identical to a
+  // boolean, and the difference is the one that loses data: a corrupt config still
+  // holds the salt the user's existing backups were encrypted with.
+  const [syncState, setSyncState] = useState<'ready' | 'unconfigured' | 'corrupt'>('unconfigured');
+  const [syncProblem, setSyncProblem] = useState<{ detail: string; path: string } | null>(null);
   const [syncEmail, setSyncEmail] = useState('');
   const [syncServerUrl, setSyncServerUrl] = useState('');
   const [syncPassword, setSyncPassword] = useState('');
@@ -508,7 +512,12 @@ export default function App() {
       const r = await fetch(`${API}/api/sync/status`);
       if (r.ok) {
         const d = await r.json();
-        setSyncConfigured(!!d.configured);
+        setSyncState(d.state ?? (d.configured ? 'ready' : 'unconfigured'));
+        setSyncProblem(
+          d.state === 'corrupt'
+            ? { detail: d.detail ?? '', path: d.path ?? 'sync.json' }
+            : null,
+        );
       }
     } catch { /* */ }
   };
@@ -522,7 +531,8 @@ export default function App() {
         method: 'POST', headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ email: syncEmail.trim(), server_url: syncServerUrl.trim(), password: syncPassword }),
       });
-      if (r.ok) { setSyncConfigured(true); setSyncPassword(''); showToast('Sync account connected'); }
+      if (r.ok) { setSyncState('ready'); setSyncProblem(null); setSyncPassword(''); showToast('Sync account connected'); }
+      else if (r.status === 409) { showToast('Sync config is unreadable — not overwritten'); openSync(); }
       else showToast('Sync account failed');
     } catch { showToast('Error'); }
     finally { setSyncing(false); }
@@ -1200,7 +1210,30 @@ export default function App() {
             <DialogTitle className="text-[15px] font-medium">Backup &amp; sync</DialogTitle>
           </DialogHeader>
           <div className="space-y-3">
-            {!syncConfigured ? (
+            {syncState === 'corrupt' ? (
+              <div className="flex flex-col gap-2.5">
+                <p className="text-xs text-muted-foreground">
+                  This device has a sync config that cannot be read, so it cannot back
+                  up or restore. It will not be overwritten: it still holds the salt
+                  your existing backups were encrypted with.
+                </p>
+                <div className="rounded-md border px-2 py-1.5">
+                  <p className="font-mono text-[11px] break-all text-foreground/80">
+                    {syncProblem?.path ?? 'sync.json'}
+                  </p>
+                  {syncProblem?.detail ? (
+                    <p className="mt-1 font-mono text-[11px] break-all text-muted-foreground">
+                      {syncProblem.detail}
+                    </p>
+                  ) : null}
+                </div>
+                <p className="text-xs text-muted-foreground">
+                  Move that file out of the data directory, then reopen this panel to
+                  start a new account. Backups already on the server stay where they
+                  are.
+                </p>
+              </div>
+            ) : syncState === 'unconfigured' ? (
               <form onSubmit={doSyncAccount} className="flex flex-col gap-2">
                 <p className="text-xs text-muted-foreground">
                   Connect to a Pliny sync server to back up your knowledge with

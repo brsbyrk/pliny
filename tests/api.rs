@@ -224,6 +224,10 @@ async fn sync_status_reports_whether_an_account_is_configured() {
     let (status, body) = req_json(&app, "GET", "/api/sync/status", None).await;
     assert_eq!(status, 200, "status must answer before anything is set up");
     assert_eq!(body["configured"], false, "a fresh install has no account");
+    assert_eq!(
+        body["state"], "unconfigured",
+        "a missing file is not corruption"
+    );
 
     configure(&dir, "http://127.0.0.1:9");
     let (status, body) = req_json(&app, "GET", "/api/sync/status", None).await;
@@ -232,22 +236,66 @@ async fn sync_status_reports_whether_an_account_is_configured() {
         body["configured"], true,
         "saving a config must change the answer"
     );
+    assert_eq!(body["state"], "ready");
 }
 
-/// A corrupt `sync.json` reads as "not configured" instead of an error.
+/// A corrupt `sync.json` is reported as CORRUPT, not as "not configured".
 ///
-/// Pinned because it is a choice, not an accident: `sync_status` maps a load
-/// failure to `false`. The consequence is worth stating — the dashboard then
-/// offers to create an account, and doing so mints a NEW salt, which makes
-/// every existing backup undecryptable with the password the user still has.
+/// The distinction is the whole point: "not configured" invites the dashboard to
+/// create an account, and creating one mints a NEW salt, which makes every
+/// backup the user already has undecryptable with the password they still hold.
+/// So the state is named, and the file is named, for the panel to show.
 #[tokio::test]
-async fn a_corrupt_sync_config_reads_as_not_configured() {
+async fn a_corrupt_sync_config_is_reported_as_corrupt_with_its_path() {
     let (app, dir, _store) = app_on_disk("sync-corrupt");
     std::fs::write(dir.join("sync.json"), "this is not json").unwrap();
 
     let (status, body) = req_json(&app, "GET", "/api/sync/status", None).await;
     assert_eq!(status, 200, "status must not 500 on a bad config file");
-    assert_eq!(body["configured"], false);
+    assert_eq!(body["configured"], false, "nothing usable is configured");
+    assert_eq!(
+        body["state"], "corrupt",
+        "a file that exists but will not parse must not look like a fresh install"
+    );
+    assert!(
+        body["detail"].as_str().is_some_and(|d| !d.is_empty()),
+        "the panel needs a reason to show: {body}"
+    );
+    assert!(
+        body["path"]
+            .as_str()
+            .is_some_and(|p| p.ends_with("sync.json")),
+        "the panel needs the file to tell the user to move: {body}"
+    );
+}
+
+/// Signing up must never overwrite a config it could not read.
+///
+/// That file still holds the salt the user's existing backups were encrypted
+/// with. Replacing it mints a new salt, and every backup on the server becomes
+/// undecryptable — permanently, and by the device that was supposed to protect
+/// them.
+#[tokio::test]
+async fn sync_account_refuses_to_overwrite_an_unreadable_config() {
+    let server = Sync::start();
+    let (app, dir, _store) = app_on_disk("sync-account-corrupt");
+    let original =
+        "{ \"server_url\": \"http://example.invalid\", \"email\": \"a@b.co\", \"salt\": [1, 2";
+    std::fs::write(dir.join("sync.json"), original).unwrap();
+
+    let body = serde_json::json!({
+        "server_url": server.base_url, "email": "new@example.com", "password": "long enough password",
+    });
+    let (status, _) = req_json(&app, "POST", "/api/sync/account", Some(body.to_string())).await;
+    assert_eq!(
+        status, 409,
+        "a config that exists but will not parse must be a conflict, not a silent replacement"
+    );
+    assert_eq!(
+        std::fs::read_to_string(dir.join("sync.json")).unwrap(),
+        original,
+        "the unreadable config must be left exactly as it was, so its salt survives"
+    );
 }
 
 /// Read `sync.json` back as JSON, so the tests assert on what was SAVED rather

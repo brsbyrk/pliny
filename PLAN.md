@@ -48,6 +48,12 @@ Proven by a green gate and by tests that have been seen to fail:
   database (a raw one starts with `SQLite format 3`); 7-character passwords are
   rejected and 8 accepted; a failed signup leaves no `sync.json`; the email is
   lowercased and a trailing `/` trimmed.
+- **An unreadable sync config cannot be silently replaced.** `sync_status` reports
+  `ready` / `unconfigured` / `corrupt` (with the file path) rather than a bool, and
+  `/api/sync/account` answers **409** instead of overwriting a config that exists
+  but will not parse — that file still holds the salt the existing backups were
+  encrypted with. Falsified both ways: removing the guard turns the refusal into a
+  **200**, and relabelling corrupt as `unconfigured` fails the status test.
 - **CI runs the gate** on `main` and on pull requests
   (`.github/workflows/gate.yml`), including a runtime step that starts the real
   binary so the extension's live section runs rather than skipping. Green on the

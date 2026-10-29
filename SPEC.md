@@ -29,25 +29,30 @@ behind it; the ones that do not are named in `PLAN.md`.
 4. **Vectors record their producer.** `meta.embed_model` names the model that
    produced the stored vectors. A configured model that differs disables the
    vector leg rather than comparing two vector spaces.
-5. **Backup is a consistent snapshot.** `VACUUM INTO` under a read transaction,
+5. **An unreadable sync config is never overwritten.** A `sync.json` that exists
+   but cannot be parsed is reported as `corrupt` (with the path), not as "not
+   configured", and `/api/sync/account` answers 409 rather than replacing it. That
+   file holds the salt the existing backups were encrypted with; a fresh salt
+   makes every one of them undecryptable with the password the user still has.
+6. **Backup is a consistent snapshot.** `VACUUM INTO` under a read transaction,
    then client-side encryption. Reading the `.db` file is not a backup: the
    database is in WAL mode and uncheckpointed commits live in `pliny.db-wal`.
-6. **Restore leaves no stale log.** The new file is staged, `-wal`/`-shm` are
+7. **Restore leaves no stale log.** The new file is staged, `-wal`/`-shm` are
    removed, then a rename installs it. SQLite replays a WAL it finds beside a
    database, so leaving one would partially undo the restore.
-7. **The zero-knowledge claim holds.** The client derives two keys from one
+8. **The zero-knowledge claim holds.** The client derives two keys from one
    password: an encryption key (random local salt) and an auth key (fixed domain
    salt). Only the auth key is sent. The server stores ciphertext and cannot
    derive the encryption key.
-8. **The API has no authentication.** It binds `127.0.0.1` by default. Binding
+9. **The API has no authentication.** It binds `127.0.0.1` by default. Binding
    it anywhere else is an explicit act (`PLINY_HOST`) and logs what it exposes.
-9. **Every surface enumerates the same sets.** A collection, a count, or a
+10. **Every surface enumerates the same sets.** A collection, a count, or a
    search result means the same thing in the CLI, the MCP tools, the HTTP API and
    the dashboard. One derivation feeds all four.
-10. **A fact has one home.** The database filename appears in exactly one
+11. **A fact has one home.** The database filename appears in exactly one
     function; the snapshot logic in exactly one; the collection list in exactly
     one. Two implementations of one mechanism is how they drift.
-11. **Actor identity is recorded.** `author` is `human` or `agent:mcp`. MCP
+12. **Actor identity is recorded.** `author` is `human` or `agent:mcp`. MCP
     writes are marked as such, so the column is not a constant.
 
 ## Decisions, and why
