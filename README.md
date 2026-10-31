@@ -194,8 +194,12 @@ consistent snapshot and is safe to run while the server is up.
 ## Tests
 
 ```bash
-cargo test     # 136 tests — extractors, store, search, API, MCP, CLI, backup, import, feed
+cargo test     # extractors, store, search, API, MCP, CLI, backup, import, feed
 ```
+
+The suite reports its own count, and no document repeats it. This line used to
+say "136 tests" while the suite ran 147 — and `AGENTS.md` pointed here as the
+authority on the number, so the stale figure was the one an agent would read.
 
 ## License
 

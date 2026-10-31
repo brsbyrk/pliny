@@ -11,7 +11,12 @@ import { readFileSync } from "node:fs";
 import { createServer } from "node:http";
 
 const background = readFileSync(new URL("../background.js", import.meta.url), "utf8");
-const LIVE_SERVER = process.env.PLINY_TEST_SERVER || "http://localhost:3131";
+// The live section WRITES an entry, so it is opt-in: it runs only when a target
+// is named. Defaulting to localhost:3131 meant that on the development box — where
+// that port is the production service reading /data/pliny — a bare `npm test` put
+// a fixture into the owner's real knowledge base. Measured: "Example Domain",
+// https://example.com/, 2,580 entries.
+const LIVE_SERVER = process.env.PLINY_TEST_SERVER || "";
 
 let failureCount = 0;
 function check(name, actual, expected) {
@@ -128,17 +133,21 @@ check("unreachable · message names the server", unreachable.message.includes("c
 // ---------------------------------------------------------------------------
 // Part B — the same code path against a real Pliny server (skipped if absent).
 // ---------------------------------------------------------------------------
-try {
-  const res = await fetch(`${LIVE_SERVER}/api/health`, { signal: AbortSignal.timeout(2000) });
-  if (!res.ok) throw new Error("bad health");
-  serverUrl = LIVE_SERVER;
+if (!LIVE_SERVER) {
+  console.log("SKIP  live server section (PLINY_TEST_SERVER is not set)");
+} else {
+  try {
+    const res = await fetch(`${LIVE_SERVER}/api/health`, { signal: AbortSignal.timeout(2000) });
+    if (!res.ok) throw new Error("bad health");
+    serverUrl = LIVE_SERVER;
 
-  const first = await save("chrome", "https://example.com/");
-  check("live · save succeeds", first.ok, true);
-  const repeat = await save("chrome", "https://example.com/");
-  check("live · repeat is deduplicated", repeat.title, "Already in Pliny");
-} catch {
-  console.log("SKIP  live server section (no server at " + LIVE_SERVER + ")");
+    const first = await save("chrome", "https://example.com/");
+    check("live · save succeeds", first.ok, true);
+    const repeat = await save("chrome", "https://example.com/");
+    check("live · repeat is deduplicated", repeat.title, "Already in Pliny");
+  } catch {
+    console.log("SKIP  live server section (no server at " + LIVE_SERVER + ")");
+  }
 }
 
 console.log(`\n${failureCount === 0 ? "ALL PASS" : `${failureCount} FAILURE(S)`}`);
