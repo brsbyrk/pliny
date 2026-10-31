@@ -118,10 +118,12 @@ note duplicates by design; `ingest` is idempotent and reports "already saved".
 class, not one at a time (`loved`, `derived_from`, `confidence`, `archived`,
 `auto_tags`).
 
-**`build.rs` warns rather than fails when the UI build fails.** A missing
-`ui/node_modules` therefore yields a green build serving an empty dashboard. Left
-in place deliberately: making it fatal changes build behaviour on both machines,
-and the failure is loud in the browser. `docs/self-hosting.md` documents it.
+**`build.rs` FAILS when the UI build fails.** It asserts the exit status and that
+`ui/dist/index.html` exists, so a broken dashboard cannot ship inside a green
+binary. This paragraph used to say the opposite — that a warning was left in place
+deliberately — after that decision was reversed, which its own header forbids.
+Falsified the way the canon requires: break the UI build and `cargo build` exits
+101; restore it and it exits 0. A warning nobody reads is not a gate.
 
 ## Surfaces
 
@@ -156,7 +158,9 @@ duplicate to delete, not redundancy.
 ## Related documents
 
 - `AGENTS.md` — working rules, layout, the gate.
-- `docs/architecture.md` — system overview, the open-core and commercial model.
+- `out/archive/architecture-2026-10-31.md` — ARCHIVED. A system overview and an
+  open-core commercial model for a hosted service that was never built. Kept as a
+  dated record; it is not a description of this program.
 - `docs/positioning.md` — what the product is for, and what was cut.
 - `docs/self-hosting.md` — the always-on instance and its traps.
 - `docs/memory.md` — a deferred design note, not a commitment.

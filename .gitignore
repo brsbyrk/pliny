@@ -33,5 +33,13 @@ node_modules/
 # digest looks for them, so they are tracked. The negation only works because the
 # directory itself is not ignored -- `/out/` would exclude everything inside and
 # no rule could bring a file back (brs canon, conventions/documents.md).
+#
+# ARCHIVES are tracked for the same reason. The house rule is "archive, never
+# delete", and with only the REPORT negation in place every archived document was
+# invisible to git: `docs/DEPLOY.md` would show as deleted, and the archived copy
+# existed on one machine and nowhere else -- which makes archiving indistinguishable
+# from deleting. Found 2026-10-31, after `out/archive/canon-worklist-2026-10-10.md`
+# turned out never to have been committed and absent from the build box.
 /out/*
 !/out/REPORT-*.md
+!/out/archive/

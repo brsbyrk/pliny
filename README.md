@@ -42,18 +42,21 @@ typed it.
 All four reach the same base.
 
 ```bash
-pliny ingest <url>            # CLI — see "Usage" above for every verb
+pliny ingest <url>            # CLI — the verbs are listed under Usage, below
 pliny mcp                     # MCP server (stdio) for AI agents
 pliny serve                   # HTTP API + dashboard
 ```
+
+The fourth is the Telegram bot; see [Telegram bot](#telegram-bot).
 
 **MCP tools** (11): `search`, `ingest`, `note`, `get_entry`, `list_collections`,
 `list_collection_entries`, `create_collection`, `add_to_collection`,
 `remove_from_collection`, `delete_collection`, `star`.
 
-**CLI**: everything the dashboard can do — including the organising:
-`collections`, `star`, `random`, `on-this-day`. Made to be scripted and run
-headless.
+**CLI**: 18 verbs, made to be scripted and run headless — capture, search,
+`collections`, `star`, `random`, `on-this-day`, backup and restore. Two things it
+does **not** have are deleting and editing an entry; that is `DELETE` and `PATCH`
+on `/api/entry/:id`, or the dashboard.
 
 ## What it does today
 
@@ -164,10 +167,14 @@ search until `pliny reindex` rebuilds the vectors.
 Client-side encryption, so the server only ever holds ciphertext:
 
 ```bash
-pliny account you@example.com https://your-server
-pliny backup                    # encrypt, then upload
-pliny restore                   # pull the latest backup
+pliny account -p 'your password' you@example.com https://your-server
+pliny backup  -p 'your password'   # encrypt, then upload
+pliny restore -p 'your password'   # pull the latest backup
 ```
+
+`-p/--password` is required by all three, or set `PLINY_SYNC_PASSWORD`. The
+password is never stored: the encryption key is derived on this device from it and
+a local salt, and only an auth key is sent.
 
 ## Telegram bot
 

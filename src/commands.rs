@@ -488,7 +488,7 @@ pub fn collections_new(config: &pliny::config::Config, name: &str) -> Result<()>
 pub fn collections_add(config: &pliny::config::Config, name: &str, ids: &[String]) -> Result<()> {
     let store = open_store(config)?;
     let col = collection_id(&store, name)?;
-    let (mut added, mut already) = (0, 0);
+    let (mut added, mut already, mut failed) = (0, 0, 0);
     for id in ids {
         match store.add_to_collection(&col, id) {
             Ok(true) => {
@@ -499,10 +499,20 @@ pub fn collections_add(config: &pliny::config::Config, name: &str, ids: &[String
                 already += 1;
                 println!("{id} is already in {name}");
             }
-            Err(e) => eprintln!("{id}: {e}"),
+            Err(e) => {
+                failed += 1;
+                eprintln!("{id}: {e}");
+            }
         }
     }
     println!("{added} added, {already} already present.");
+    // Exit non-zero when any id failed. Every id still gets its own line first,
+    // so one run reports all of them — but a script must not read a failed
+    // membership write as success. `collections add <collection> <bad-id>` used
+    // to print "FOREIGN KEY constraint failed" and exit 0.
+    if failed > 0 {
+        anyhow::bail!("{failed} of {} ids could not be added", ids.len());
+    }
     Ok(())
 }
 
@@ -514,18 +524,33 @@ pub fn collections_remove(
 ) -> Result<()> {
     let store = open_store(config)?;
     let col = collection_id(&store, name)?;
-    let mut removed = 0;
+    let (mut removed, mut failed) = (0, 0);
     for id in ids {
+        // An id that is not in the LIBRARY at all is a typo and must be loud; an
+        // id that simply is not in this collection is a friendly no-op, which is
+        // what makes re-running the command safe. The store cannot tell them
+        // apart -- it reports `Ok(false)` for both -- so ask it first.
+        if store.get_entry(id)?.is_none() {
+            eprintln!("No such entry: {id}");
+            failed += 1;
+            continue;
+        }
         match store.remove_from_collection(&col, id) {
             Ok(true) => {
                 removed += 1;
                 println!("Removed {id} from {name}");
             }
             Ok(false) => println!("{id} was not in {name}"),
-            Err(e) => eprintln!("{id}: {e}"),
+            Err(e) => {
+                failed += 1;
+                eprintln!("{id}: {e}");
+            }
         }
     }
     println!("{removed} removed.");
+    if failed > 0 {
+        anyhow::bail!("{failed} of {} ids could not be removed", ids.len());
+    }
     Ok(())
 }
 

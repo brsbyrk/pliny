@@ -115,7 +115,7 @@ ui/
   src/components/    ContentBody (markdown/HTML rendering)
 tests/               api, cli, mcp, backup, import, feed, extractors
 examples/            lang_probe, sim_probe — measurement instruments, keep them
-docs/                deep notes: architecture, positioning, self-hosting, memory
+docs/                deep notes: positioning, self-hosting, memory
 out/                 session reports and scratch; `out/REPORT-<date>.md` has five sections
 ```
 
@@ -129,7 +129,9 @@ and the library need goes in the library (`src/setup.rs` is the precedent).
   are lost on the next `shadcn add`.
 - `ui/dist/`, `target/`, `out/wt-*` — build output, gitignored.
 - `/data/pliny` on the server — live data. Use the CLI, not `sqlite3` by hand.
-- The `pliny-env` systemd unit — it holds the deploy's env; edit it on the box.
+- The `pliny` systemd **user** unit on the box — it holds the deploy's env itself
+  (`PLINY_DATA_DIR`, `PLINY_MODEL_DIR`, `PLINY_PORT`, `PLINY_HOST`). There is no
+  separate `pliny-env` unit; that name appears nowhere else.
 
 ## Rules that bite here
 

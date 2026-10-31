@@ -1,7 +1,9 @@
 # Self-hosting Pliny on a local server
 
 How Pliny runs on the home server, and how to operate it. This is separate from
-[DEPLOY.md](DEPLOY.md), which covers the public landing page and the hosted sync
+Pliny is deployed by running it yourself, as described here. There is no hosted
+service, no landing page to publish and no managed sync server — an earlier plan
+along those lines is archived in `out/archive/` and is not a path we support.
 server.
 
 ## Where things live
@@ -49,9 +51,12 @@ curl -s http://127.0.0.1:3131/ | grep -o '/assets/[^"]*'   # asset hash must cha
 
 ### Trap: a stale UI is shipped silently, and "node_modules exists" does not catch it
 
-`build.rs` runs the frontend build and prints only a **warning** if it fails, then
-the Rust build succeeds anyway. The result is a binary embedding whatever
-`ui/dist` last held, with a green build.
+`build.rs` runs the frontend build and used to print only a **warning** if it
+failed, so the Rust build succeeded anyway and the binary embedded whatever
+`ui/dist` last held. **That is fixed: it now asserts the build's exit status and
+that `ui/dist/index.html` exists, so a broken dashboard fails `cargo build`.**
+The trap below is kept because the second half — "the directory exists" proving
+nothing — is still the reason to check the artifact rather than trust the build.
 
 Measured 2026-10-14, and the shape of it matters: the deploy step guarded with
 `[ -d ui/node_modules ]`, which PASSED — the directory was there — while the
@@ -64,8 +69,9 @@ matches the lockfile.**
 
 - Run `npm ci` **unconditionally** on every deploy. It is cheap and it is the
   only thing that makes the install current.
-- Then make the build fail loudly, or check the artifact: the served bundle must
-  contain a string that only the new build has.
+- The build now fails loudly on its own. Still check the artifact: the bundle the
+  server is actually serving must contain a string that only the new build has.
+  A rebuild that never got restarted looks exactly like a successful deploy.
 
 ```bash
 # verify the dashboard that is actually being served, not the one you built

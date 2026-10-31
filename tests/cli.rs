@@ -155,9 +155,22 @@ fn an_unknown_id_exits_non_zero() {
 
     let add = run(&dir, &["collections", "new", "Real"]);
     assert!(add.ok);
+
+    // The id is named on stderr AND the exit code is non-zero. This test used to
+    // assert the message only, which is how `collections add Real no-such-id`
+    // printed "FOREIGN KEY constraint failed" and exited 0 for months.
     let unknown = run(&dir, &["collections", "add", "Real", "no-such-id"]);
-    // The id is reported on stderr rather than silently dropped.
     assert!(unknown.err.contains("no-such-id"), "{}", unknown.err);
+    assert!(
+        !unknown.ok,
+        "a failed membership write must not exit 0: a script would read that as success"
+    );
+
+    let removed = run(&dir, &["collections", "remove", "Real", "no-such-id"]);
+    assert!(
+        !removed.ok,
+        "removing an id that cannot be resolved must not exit 0"
+    );
 }
 
 /// The random and on-this-day verbs both print something usable on an empty
