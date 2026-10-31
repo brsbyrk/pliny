@@ -54,6 +54,12 @@ Proven by a green gate and by tests that have been seen to fail:
   but will not parse — that file still holds the salt the existing backups were
   encrypted with. Falsified both ways: removing the guard turns the refusal into a
   **200**, and relabelling corrupt as `unconfigured` fails the status test.
+- **A restore takes effect without a restart.** `sync_restore` replaces the
+  database file, so the running process reopens it (`Store::reload`) before it
+  answers. Found by driving the real dashboard: the file held 3 rows, `/api/stats`
+  said 4, and the panel reported "Restored". Falsified: with the reload removed,
+  `sync_restore_takes_effect_without_a_restart` fails **4 vs 3**. Verified live:
+  the header count went 4 → 3 with no restart, and `/api/stats` and the file agree.
 - **CI runs the gate** on `main` and on pull requests
   (`.github/workflows/gate.yml`), including a runtime step that starts the real
   binary so the extension's live section runs rather than skipping. Green on the
@@ -89,7 +95,11 @@ Not proven: see `Unverified` in `out/REPORT-2026-10-14.md`.
   a deployment decision, not a defect. — default: loopback stays the default
   forever; anything public goes behind an authenticating proxy.
 - **`build.rs` only warns when the UI build fails**, so a green build can serve
-  an empty dashboard. — default: leave it; making it fatal changes both machines.
+  an empty dashboard. — CLOSED 2026-10-30: it does not warn any more. `build.rs`
+  asserts the effect and `.expect`s, so a broken UI build exits non-zero
+  (falsified: broken UI → `cargo build` exits 101). This entry was stale — it
+  contradicted the Proven list above — which is the whole reason a report now
+  carries an `Unverified` section instead of a list that outlives its truth.
 
 ## How to verify
 

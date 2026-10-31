@@ -797,5 +797,10 @@ async fn sync_restore(
     crate::backup::restore(&sync, &body.password, &db_path)
         .await
         .map_err(internal_error)?;
+    // The restore REPLACED the file. This process still holds a connection to the
+    // database that was just overwritten, and would go on answering from its own
+    // page cache — and its next checkpoint could write that stale snapshot back
+    // over the restored file. Reopen before answering `restored`.
+    state.store.reload(&db_path).map_err(internal_error)?;
     Ok(Json(serde_json::json!({ "restored": true })))
 }

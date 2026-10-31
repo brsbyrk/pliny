@@ -41,15 +41,42 @@ impl Store {
     /// Open (creating if needed) the database at `path`, apply the schema and
     /// migrations, and enable WAL mode and foreign keys.
     pub fn open(path: &Path) -> Result<Self> {
+        Ok(Self {
+            conn: Mutex::new(Self::connect(path)?),
+        })
+    }
+
+    /// Open `path`, enable WAL and foreign keys, and apply the schema.
+    ///
+    /// One place, so `open` and `reload` cannot disagree about what opening a
+    /// database means.
+    fn connect(path: &Path) -> Result<Connection> {
         if let Some(parent) = path.parent() {
             std::fs::create_dir_all(parent)?;
         }
         let conn = Connection::open(path)?;
         conn.execute_batch("PRAGMA journal_mode=WAL; PRAGMA foreign_keys=ON;")?;
         schema::apply(&conn)?;
-        Ok(Self {
-            conn: Mutex::new(conn),
-        })
+        Ok(conn)
+    }
+
+    /// Point this store at the database at `path`, replacing the open connection.
+    ///
+    /// A restore REPLACES the file on disk. A connection opened before it keeps
+    /// answering from its own page cache with the data that was just overwritten,
+    /// and its next checkpoint can write that stale snapshot back over the
+    /// restored file — so a live server must be made to read the file again.
+    /// Measured before this existed: the file had 3 rows, `/api/stats` still said
+    /// 4, and the dashboard reported the restore as successful.
+    ///
+    /// Applying the schema is deliberate: a backup taken by an older version is
+    /// migrated on the way in, exactly as `open` would migrate it.
+    pub fn reload(&self, path: &Path) -> Result<()> {
+        let fresh = Self::connect(path)?;
+        // Replace the connection rather than mutating it: dropping the old one
+        // closes it, which releases its locks and its stale page cache.
+        *self.conn.lock().expect("store lock poisoned") = fresh;
+        Ok(())
     }
 
     /// Open a throwaway in-memory database with the schema applied — for tests.

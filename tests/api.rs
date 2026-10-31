@@ -536,3 +536,49 @@ async fn sync_restore_fails_on_a_wrong_password_and_leaves_the_database_alone() 
         "a failed restore must leave the local database byte-for-byte untouched"
     );
 }
+
+/// A restore must take effect WITHOUT a restart.
+///
+/// `sync_restore` replaces the database file, but the server holds a connection
+/// opened before it. That connection keeps serving the old database from its own
+/// page cache, so every route goes on answering with data the restore already
+/// overwrote — and its next checkpoint can write that stale snapshot back over
+/// the restored file. Found by driving the real dashboard: the panel said
+/// "Restored", the file on disk had 3 rows, and `/api/stats` still said 4.
+#[tokio::test]
+async fn sync_restore_takes_effect_without_a_restart() {
+    let server = Sync::start();
+    let (app, dir, store) = app_on_disk("sync-restore-live");
+    let pw = serde_json::json!({ "password": "long enough password" }).to_string();
+
+    for i in 0..3 {
+        store.insert(&entry(&format!("live{i}"))).unwrap();
+    }
+    configure(&dir, &server.base_url);
+    let (status, _) = req_json(&app, "POST", "/api/sync/backup", Some(pw.clone())).await;
+    assert_eq!(status, 200);
+    assert_eq!(store.count().unwrap(), 3);
+
+    // A row that arrives after the backup. Restoring must remove it.
+    store.insert(&entry("after-the-backup")).unwrap();
+    assert_eq!(store.count().unwrap(), 4, "the extra row is really there");
+
+    let (status, _) = req_json(&app, "POST", "/api/sync/restore", Some(pw)).await;
+    assert_eq!(status, 200, "the same app instance drives the restore");
+
+    // The SAME store the app serves from, not a fresh one.
+    assert_eq!(
+        store.count().unwrap(),
+        3,
+        "the restored file must be what this process serves from now: a stale \
+         connection answers with the data the restore overwrote"
+    );
+
+    // And the API the dashboard actually calls must agree.
+    let (status, body) = req_json(&app, "GET", "/api/stats", None).await;
+    assert_eq!(status, 200);
+    assert_eq!(
+        body["total_entries"], 3,
+        "the dashboard must see the restored count without a restart: {body}"
+    );
+}

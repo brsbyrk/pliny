@@ -37,9 +37,14 @@ behind it; the ones that do not are named in `PLAN.md`.
 6. **Backup is a consistent snapshot.** `VACUUM INTO` under a read transaction,
    then client-side encryption. Reading the `.db` file is not a backup: the
    database is in WAL mode and uncheckpointed commits live in `pliny.db-wal`.
-7. **Restore leaves no stale log.** The new file is staged, `-wal`/`-shm` are
-   removed, then a rename installs it. SQLite replays a WAL it finds beside a
-   database, so leaving one would partially undo the restore.
+7. **Restore leaves no stale log, and takes effect immediately.** The new file is
+   staged, `-wal`/`-shm` are removed, then a rename installs it. SQLite replays a
+   WAL it finds beside a database, so leaving one would partially undo the restore.
+   The running process must then reopen the database (`Store::reload`): a
+   connection opened before the restore keeps answering from its own page cache
+   with the data that was just overwritten, and its next checkpoint can write that
+   stale snapshot back over the restored file. Measured without it: the file held
+   3 rows, `/api/stats` said 4, and the dashboard reported the restore as successful.
 8. **The zero-knowledge claim holds.** The client derives two keys from one
    password: an encryption key (random local salt) and an auth key (fixed domain
    salt). Only the auth key is sent. The server stores ciphertext and cannot
