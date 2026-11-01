@@ -77,9 +77,10 @@ on `/api/entry/:id`, or the dashboard.
 
 ## Install
 
+The source is **not published yet** — the repository is private — so there is
+nothing to clone today. From a checkout:
+
 ```bash
-git clone https://github.com/brsbyrk/pliny.git
-cd pliny
 cargo build --release
 ```
 
@@ -210,4 +211,5 @@ authority on the number, so the stale figure was the one an agent would read.
 
 ## License
 
-MIT
+MIT — see [`LICENSE`](LICENSE). The licence file is in the repository; the
+repository itself is private for now.

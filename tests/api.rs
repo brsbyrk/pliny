@@ -217,6 +217,21 @@ fn configure(dir: &std::path::Path, base_url: &str) {
     pliny::backup::save_config(dir, &cfg).unwrap();
 }
 
+/// A missing entry is a 404, not a 200 with an error body inside it.
+///
+/// The status code is the interface: a client that checks `response.ok` -- which
+/// is what every fetch-based client does -- saw success for an entry that did not
+/// exist. It fooled a hand check of my own minutes after deleting one.
+#[tokio::test]
+async fn a_missing_entry_is_404_not_a_200() {
+    let app = make_app();
+    let (status, _) = req_json(&app, "GET", "/api/entry/never-existed", None).await;
+    assert_eq!(
+        status, 404,
+        "a client checking the status code must not read a missing entry as success"
+    );
+}
+
 #[tokio::test]
 async fn sync_status_reports_whether_an_account_is_configured() {
     let (app, dir, _store) = app_on_disk("sync-status");

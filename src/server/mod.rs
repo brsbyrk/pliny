@@ -379,7 +379,7 @@ async fn create_note(
     ))
 }
 
-/// Return one entry by id as JSON, or `{"error":"not_found"}` when absent.
+/// Return one entry by id as JSON, or 404 when it does not exist.
 /// 500 when the lookup itself fails.
 async fn get_entry(
     State(state): State<Arc<AppState>>,
@@ -398,7 +398,12 @@ async fn get_entry(
             "created_at": e.created_at.to_rfc3339(),
             "author": e.author.as_str(),
         }))),
-        None => Ok(Json(serde_json::json!({"error": "not_found"}))),
+        // A missing entry is 404, not 200 with an error body. Measured: this
+        // answered `200 {"error":"not_found"}`, so a client checking the status
+        // code saw success — it fooled a check of my own that had just deleted an
+        // entry. The dashboard already survives a non-ok response (it keeps the
+        // stub it rendered), so the status can tell the truth.
+        None => Err(StatusCode::NOT_FOUND),
     }
 }
 
