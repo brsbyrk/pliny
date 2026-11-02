@@ -175,47 +175,68 @@ Settings → SSH and GPG keys. Until then, push from the Mac and `git pull` here
 
 ## Exposing Pliny to an agent over MCP
 
-`pliny mcp` speaks JSON-RPC over stdio and exposes eleven tools: `search`,
-`ingest`, `note`, `get_entry`, `list_collections`, `list_collection_entries`,
-`create_collection`, `add_to_collection`, `remove_from_collection`,
-`delete_collection`, `star`. The CLI covers the same ground with 18 verbs; if you
-add one surface, add the other.
+Eleven tools: `search`, `ingest`, `note`, `get_entry`, `list_collections`,
+`list_collection_entries`, `create_collection`, `add_to_collection`,
+`remove_from_collection`, `delete_collection`, `star`. The CLI covers the same
+ground with 18 verbs; if you add one surface, add the other.
 
-The knowledge base lives on the server, so the MCP server has to run there.
-Wiring it from another machine is a stdio bridge over SSH:
+**Two transports, one dispatcher.** Both call the same code, so they cannot
+diverge:
+
+| Transport | How | When |
+|---|---|---|
+| stdio | `pliny mcp` as a subprocess | the agent runs on this machine |
+| HTTP | `POST /mcp` with a JSON-RPC body | the agent runs anywhere else |
+
+### Remote: `POST /mcp`
+
+The knowledge base lives on the server, and so does the HTTP API. Asking it for
+tools needs no shell on the box:
+
+```sh
+curl -s http://192.168.1.106:3131/mcp \
+  -H 'content-type: application/json' \
+  -d '{"jsonrpc":"2.0","id":1,"method":"tools/list"}'
+```
+
+Register it as an HTTP MCP server rather than a command:
+
+```sh
+hermes mcp add pliny --url http://192.168.1.106:3131/mcp --connect-timeout 90
+```
+
+Notes that come from the transport, not from taste:
+
+- **A notification gets 202 and no body.** `notifications/initialized` is the
+  usual one; a client that reads a body there is reading nothing.
+- **`GET /mcp` answers 405 with `Allow: POST`.** This server offers no
+  server-initiated stream, and without that route the SPA fallback would answer a
+  GET with HTML.
+- **Malformed JSON is 400 with JSON-RPC code `-32700`.**
+
+**It can write.** `note`, `ingest` and the collection tools change the database,
+and the API has no authentication. It binds `127.0.0.1` unless `PLINY_HOST` says
+otherwise, exactly like the dashboard: do not put `/mcp` on a network you would
+not give shell access to. The always-on box binds `0.0.0.0` for the LAN on
+purpose.
+
+### Local: stdio
+
+`pliny mcp` still speaks JSON-RPC over stdin/stdout, which is what a desktop
+agent wants when the database is on the same machine.
+
+If you point an agent at stdio **on another machine**, you are back to an ssh
+bridge — and that is the arrangement this HTTP transport exists to replace:
 
 ```
 ssh -o ConnectTimeout=10 -o BatchMode=yes -o ServerAliveInterval=30 \
     brs@192.168.1.106 /home/brs/bin/pliny-mcp
 ```
 
-`~/bin/pliny-mcp` on the server is a two-line wrapper whose only job is to pin
-the canonical directories:
-
-```sh
-export PLINY_DATA_DIR=/data/pliny
-export PLINY_MODEL_DIR=/data/pliny/models
-exec /home/brs/workspace/pliny/target/release/pliny mcp
-```
-
-Without those exports `pliny` resolves OS-default data paths and the agent sees
-an empty knowledge base — a silent, confusing failure.
-
-For Hermes, register it with the CLI (never hand-edit `config.yaml`):
-
-```sh
-hermes mcp add pliny --command ssh --connect-timeout 90 \
-  --args -o ConnectTimeout=10 -o BatchMode=yes -o ServerAliveInterval=30 \
-         brs@192.168.1.106 /home/brs/bin/pliny-mcp
-```
-
-It prompts once to enable tools — answer `y`. MCP servers are connected at
-startup, so a new session is needed, or `/reload-mcp` in an open one.
-
-**Why a wrapper rather than inlining the env in the `ssh` argument:** the local
-`env:` key in an MCP server config applies to the *local* subprocess (here,
-`ssh`), not to the remote command. Anything the remote side needs must be set
-remotely.
+`~/bin/pliny-mcp` is a two-line wrapper that pins `PLINY_DATA_DIR=/data/pliny` and
+`PLINY_MODEL_DIR=/data/pliny/models`, because without them `pliny` resolves
+OS-default paths and the agent silently sees an empty knowledge base. Prefer
+`POST /mcp` and the wrapper can go.
 
 **Logs must go to stderr.** A stdio JSON-RPC server may write only protocol
 messages to stdout; one INFO line makes a strict client see malformed JSON. The

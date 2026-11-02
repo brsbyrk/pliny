@@ -22,7 +22,7 @@ pub fn run(config: &crate::config::Config) -> Result<()> {
 
     // Same single decision point as the server and the CLI: never rank by
     // vectors a different model produced.
-    let embedder = crate::search::load_for(&store);
+    let embedder = crate::search::load_for(&store).map(Arc::new);
 
     let server = McpServer::new(store, embedder);
     server.run()
@@ -33,12 +33,15 @@ pub struct McpServer {
     /// The knowledge base every tool reads and writes.
     store: Arc<Store>,
     /// Embedding model for semantic search; None falls back to keyword-only search.
-    embedder: Option<Embedder>,
+    ///
+    /// `Arc` rather than owned: the HTTP transport builds a server per request from
+    /// the same `AppState` the dashboard uses, and the model cannot be cloned.
+    embedder: Option<Arc<Embedder>>,
 }
 
 impl McpServer {
     /// Build a server over the given store and optional embedder.
-    pub fn new(store: Arc<Store>, embedder: Option<Embedder>) -> Self {
+    pub fn new(store: Arc<Store>, embedder: Option<Arc<Embedder>>) -> Self {
         Self { store, embedder }
     }
 
@@ -58,35 +61,35 @@ impl McpServer {
                 Err(_) => continue,
             };
 
-            // Notifications have no id — no response.
-            let id = msg.get("id").cloned();
-            let method = msg.get("method").and_then(|m| m.as_str()).unwrap_or("");
-
-            if id.is_none() {
-                // Notification — e.g. notifications/initialized
+            // Notifications get no reply; `handle_message` returns None for them.
+            let Some(payload) = self.handle_message(&msg) else {
                 continue;
-            }
-
-            let response = self.handle(method, msg.get("params").cloned().unwrap_or(json!({})));
-            let mut payload = json!({
-                "jsonrpc": "2.0",
-                "id": id,
-            });
-            match response {
-                Ok(result) => {
-                    payload["result"] = result;
-                }
-                Err(e) => {
-                    payload["error"] = json!({
-                        "code": -32000,
-                        "message": e,
-                    });
-                }
-            }
+            };
             writeln!(out, "{}", payload)?;
             out.flush()?;
         }
         Ok(())
+    }
+
+    /// Handle one JSON-RPC message and return the reply, or `None` when the
+    /// message was a notification (which MUST NOT be answered).
+    ///
+    /// Both transports call this: the stdio loop and `POST /mcp`. One dispatcher
+    /// is the point — a second copy would drift, and the tools are the product.
+    pub fn handle_message(&self, msg: &Value) -> Option<Value> {
+        // A notification has no id. `notifications/initialized` is the common one.
+        let id = msg.get("id")?.clone();
+        let method = msg.get("method").and_then(|m| m.as_str()).unwrap_or("");
+        let params = msg.get("params").cloned().unwrap_or(json!({}));
+
+        let mut payload = json!({ "jsonrpc": "2.0", "id": id });
+        match self.handle(method, params) {
+            Ok(result) => payload["result"] = result,
+            Err(e) => {
+                payload["error"] = json!({ "code": -32000, "message": e });
+            }
+        }
+        Some(payload)
     }
 
     /// Dispatch one JSON-RPC request by method name. Err carries the JSON-RPC error message for an unknown method or a failing tool.
@@ -343,7 +346,7 @@ impl McpServer {
                 let id = entry.id.to_string();
                 let title = entry.title.clone();
                 let inserted =
-                    crate::store::store_entry(&self.store, self.embedder.as_ref(), &entry)
+                    crate::store::store_entry(&self.store, self.embedder.as_deref(), &entry)
                         .map_err(|e| e.to_string())?;
                 if inserted {
                     Ok(format!("Ingested: {title} [id: {id}]"))
@@ -381,7 +384,7 @@ impl McpServer {
         // entry claims "Human capture" and the author field carries no
         // information at all.
         entry.author = crate::core::Author::Agent("mcp".to_string());
-        crate::store::store_entry(&self.store, self.embedder.as_ref(), &entry)
+        crate::store::store_entry(&self.store, self.embedder.as_deref(), &entry)
             .map_err(|e| e.to_string())?;
         Ok(format!("Note saved [id: {}]", id.0))
     }

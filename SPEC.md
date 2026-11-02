@@ -131,7 +131,7 @@ Falsified the way the canon requires: break the UI build and `cargo build` exits
 | --- | --- | --- |
 | CLI | `pliny <verb>` | 18 verbs |
 | HTTP API | `pliny serve` | `/api/*`, embedded SPA |
-| MCP | `pliny mcp` | 11 tools, JSON-RPC over stdio |
+| MCP | `pliny mcp` (stdio) and `POST /mcp` (HTTP) | 11 tools, one JSON-RPC dispatcher |
 | Telegram | `pliny serve` + `PLINY_TELEGRAM_TOKEN` | bot |
 
 Adding a feature to one surface means adding it to the others in the same change.

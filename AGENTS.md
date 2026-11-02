@@ -99,7 +99,7 @@ src/
   extractors/        web, x, youtube, github, reddit — ordered registry
   store/             SQLite (WAL), FTS5, embeddings, collections, schema + migrations
   search/            FTS5 query building, the ONNX embedder, RRF fusion
-  mcp/               MCP stdio server — the tool set is listed in SPEC.md
+  mcp/               MCP server: one dispatcher, two transports (stdio and POST /mcp)
   feed/              RSS/Atom monitor
   import/            browser, Pocket, Raindrop export parsers
   message_source/    Telegram bot, trait-based

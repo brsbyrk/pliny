@@ -43,7 +43,8 @@ All four reach the same base.
 
 ```bash
 pliny ingest <url>            # CLI — the verbs are listed under Usage, below
-pliny mcp                     # MCP server (stdio) for AI agents
+pliny mcp                     # MCP server on stdio, for a local agent
+# POST /mcp                    # the same tools over HTTP, for a remote one
 pliny serve                   # HTTP API + dashboard
 ```
 
@@ -65,7 +66,7 @@ on `/api/entry/:id`, or the dashboard.
 - **Hybrid search** — FTS5 full-text + 384-dim ONNX embeddings, fused with RRF
 - **Collections** — group entries; available in the CLI, MCP, HTTP API and dashboard
 - **Authorship** — every entry says whether a human or an agent put it there
-- **MCP server** — AI agents read and write via stdio
+- **MCP server** — AI agents read and write, over stdio or POST /mcp
 - **Dashboard** — React + shadcn/ui, embedded in the binary, light/dark
 - **Browser extension** — Chrome, Edge, Brave, Firefox
 - **RSS monitor** — poll feeds, auto-ingest new posts
@@ -123,7 +124,8 @@ it to a network is an explicit act: `PLINY_HOST=0.0.0.0`. A non-loopback bind lo
 a warning naming what that exposes.
 
 # For agents
-pliny mcp                       # MCP server (stdio)
+pliny mcp                       # MCP server (stdio, for an agent on this machine)
+# POST /mcp                     # MCP over HTTP (for an agent elsewhere) — same 11 tools
 
 # Serve the dashboard
 ```

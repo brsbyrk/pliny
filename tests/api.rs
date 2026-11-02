@@ -217,6 +217,117 @@ fn configure(dir: &std::path::Path, base_url: &str) {
     pliny::backup::save_config(dir, &cfg).unwrap();
 }
 
+// ─────────────────────────── MCP over HTTP ───────────────────────────
+//
+// The knowledge base was reachable by an agent only by running `pliny mcp` as a
+// local subprocess — in practice an ssh session onto the machine. These drive the
+// same JSON-RPC dispatcher over the network, including a write.
+
+fn rpc(id: u64, method: &str, params: serde_json::Value) -> String {
+    serde_json::json!({"jsonrpc": "2.0", "id": id, "method": method, "params": params}).to_string()
+}
+
+#[tokio::test]
+async fn mcp_over_http_answers_initialize_and_lists_every_tool() {
+    let app = make_app();
+    let (status, body) = req_json(
+        &app,
+        "POST",
+        "/mcp",
+        Some(rpc(1, "initialize", serde_json::json!({}))),
+    )
+    .await;
+    assert_eq!(status, 200);
+    assert_eq!(body["jsonrpc"], "2.0");
+    assert_eq!(body["id"], 1);
+    assert!(
+        body["result"]["protocolVersion"]
+            .as_str()
+            .is_some_and(|v| !v.is_empty()),
+        "an MCP client checks the protocol version before anything else: {body}"
+    );
+    assert!(body["result"]["capabilities"]["tools"].is_object());
+
+    let (status, body) = req_json(
+        &app,
+        "POST",
+        "/mcp",
+        Some(rpc(2, "tools/list", serde_json::json!({}))),
+    )
+    .await;
+    assert_eq!(status, 200);
+    let tools = body["result"]["tools"]
+        .as_array()
+        .expect("tools must be a list");
+    assert_eq!(
+        tools.len(),
+        11,
+        "the HTTP transport must expose exactly what stdio does: {tools:?}"
+    );
+}
+
+#[tokio::test]
+async fn mcp_over_http_writes_an_entry_an_agent_can_then_find() {
+    let app = make_app();
+
+    let (status, body) = req_json(
+        &app,
+        "POST",
+        "/mcp",
+        Some(rpc(
+            1,
+            "tools/call",
+            serde_json::json!({
+                "name": "note",
+                "arguments": {"text": "an agent wrote this over the network"}
+            }),
+        )),
+    )
+    .await;
+    assert_eq!(status, 200, "a tool call over HTTP must succeed: {body}");
+    assert!(body["result"].is_object(), "no error in the reply: {body}");
+
+    let (status, body) = req_json(
+        &app,
+        "POST",
+        "/mcp",
+        Some(rpc(
+            2,
+            "tools/call",
+            serde_json::json!({
+                "name": "search",
+                "arguments": {"query": "agent wrote network"}
+            }),
+        )),
+    )
+    .await;
+    assert_eq!(status, 200);
+    let text = body["result"].to_string();
+    assert!(
+        text.contains("agent wrote this over the network"),
+        "the entry written over MCP must be findable over MCP: {text}"
+    );
+}
+
+#[tokio::test]
+async fn mcp_over_http_does_not_answer_a_notification() {
+    let app = make_app();
+    // No id: JSON-RPC says a notification gets no response body.
+    let body =
+        serde_json::json!({"jsonrpc": "2.0", "method": "notifications/initialized"}).to_string();
+    let (status, value) = req_json(&app, "POST", "/mcp", Some(body)).await;
+    assert_eq!(status, 202, "a notification is accepted, not answered");
+    assert!(value.is_null(), "and carries no body: {value}");
+}
+
+#[tokio::test]
+async fn mcp_over_http_rejects_a_malformed_message_with_400() {
+    let app = make_app();
+    let (status, body) = req_json(&app, "POST", "/mcp", Some("{not json".to_string())).await;
+    assert_eq!(status, 400);
+    assert_eq!(body["error"]["code"], -32700, "JSON-RPC parse error code");
+}
+
 /// A missing entry is a 404, not a 200 with an error body inside it.
 ///
 /// The status code is the interface: a client that checks `response.ok` -- which

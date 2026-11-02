@@ -55,6 +55,7 @@ pub fn router(state: Arc<AppState>) -> Router {
         .route("/api/sync/account", post(sync_account))
         .route("/api/sync/backup", post(sync_backup))
         .route("/api/sync/restore", post(sync_restore))
+        .route("/mcp", post(mcp_http).get(mcp_no_stream))
         // Serve embedded frontend (SPA fallback)
         .route("/", get(serve_index))
         .fallback(serve_frontend)
@@ -710,6 +711,63 @@ struct SyncAccountBody {
 struct SyncPasswordBody {
     /// Password that unlocks the sync account's encryption key.
     password: String,
+}
+
+/// `GET /mcp` — the optional server-initiated SSE stream, which this server does
+/// not offer.
+///
+/// Without this route the SPA fallback answers `GET /mcp` with HTML, so a client
+/// probing for the stream gets a 200 full of markup instead of a straight answer.
+/// 405 with `Allow: POST` is what the MCP Streamable HTTP transport says to send
+/// when the server does not provide a stream.
+async fn mcp_no_stream() -> Response {
+    (
+        StatusCode::METHOD_NOT_ALLOWED,
+        [(header::ALLOW, "POST")],
+        Json(serde_json::json!({
+            "jsonrpc": "2.0",
+            "id": null,
+            "error": {
+                "code": -32601,
+                "message": "this server has no server-initiated stream; POST to /mcp",
+            },
+        })),
+    )
+        .into_response()
+}
+
+/// MCP over HTTP: one JSON-RPC message in, one reply out.
+///
+/// The knowledge base was reachable by an agent only by running `pliny mcp` as a
+/// local subprocess — which in practice means logging on to the machine and
+/// starting a process there. That made the "network" surface an ssh session. This
+/// serves the SAME dispatcher the stdio server uses, under the same binding rules
+/// as the rest of the API: loopback unless `PLINY_HOST` says otherwise, no auth.
+///
+/// It can WRITE (`note`, `ingest`, the collection tools), so it inherits the API's
+/// posture exactly — do not put it on a network you would not give shell access to.
+async fn mcp_http(State(state): State<Arc<AppState>>, body: axum::body::Bytes) -> Response {
+    let msg: serde_json::Value = match serde_json::from_slice(&body) {
+        Ok(v) => v,
+        Err(e) => {
+            return (
+                StatusCode::BAD_REQUEST,
+                Json(serde_json::json!({
+                    "jsonrpc": "2.0",
+                    "id": null,
+                    "error": { "code": -32700, "message": format!("parse error: {e}") },
+                })),
+            )
+                .into_response();
+        }
+    };
+
+    let mcp = crate::mcp::McpServer::new(Arc::clone(&state.store), state.embedder.clone());
+    match mcp.handle_message(&msg) {
+        Some(reply) => Json(reply).into_response(),
+        // A notification gets no body, per JSON-RPC.
+        None => StatusCode::ACCEPTED.into_response(),
+    }
 }
 
 /// Report whether a sync account is configured.
