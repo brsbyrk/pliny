@@ -88,6 +88,10 @@ Not proven: see `Unverified` in `out/REPORT-2026-10-14.md`.
    pretending to give. Revisit with a labelled corpus, not with an intuition.
 3. **`rated/` feedback loop** — nothing consumes a rating today. —
    recommendation: **skip**, it is the same write-only shape as the removed graph.
+4. **Agent workflow** — how a link becomes a note. `docs/agent-workflow.md` carries the procedure,
+   the template prompt and four phases, each with a falsifier; only Phase 1 (receipt expiry) is code.
+   — recommendation: **do Phase 0 next.** It is an hour, and it decides where the evidence lives:
+   Pliny or `/data/extract`.
 
 ## Open items
 
