@@ -13,6 +13,25 @@ Single Rust binary. Local-first. No external dependencies.
 > built to be written into by an agent as well as by you. See
 > [docs/positioning.md](docs/positioning.md).
 
+## Status — 2026-11-28
+
+The source is **public**. One instance runs always-on and is what every number
+below is measured on.
+
+- **2,644 entries**, captured 2023-09-29 → 2026-11-24, all 2,644 embedded:
+  X 1,952 · web 333 · Reddit 151 · YouTube 109 · GitHub 98 · notes 1.
+- **Five extractors, one store, four surfaces** (CLI, MCP, HTTP API, dashboard)
+  plus the Telegram bot, the browser extension and the RSS monitor.
+- **Gate green in the deployment checkout on 2026-11-28**: `cargo fmt --check`,
+  `cargo clippy -D warnings`, the whole suite. CI runs the full gate on every
+  push — the same three, plus the UI typecheck and the extension lint and e2e
+  ([`.github/workflows/gate.yml`](.github/workflows/gate.yml)).
+- **The agent path is wired and tested, and has not written to this instance
+  yet.** All 2,644 entries are `author = human`; `agent:mcp` writes are covered
+  by `tests/mcp.rs`. Treat the agent half as proven by test, not by mileage.
+- Collections and stars are implemented across all four surfaces and are **unused
+  on this corpus** (0 collections, 0 stars). Present, not yet exercised.
+
 ## The problem
 
 Knowledge tools assume a human who reads and searches. They were not built for a
@@ -37,18 +56,20 @@ Most tools answer: *we don't know — it is just text in the pile.*
 `agent:mcp`, so the dashboard can show **Agent · mcp** rather than claiming you
 typed it.
 
-## Four ways in
+## Surfaces
 
-All four reach the same base.
+All of them reach the same SQLite file.
 
-```bash
-pliny ingest <url>            # CLI — the verbs are listed under Usage, below
-pliny mcp                     # MCP server on stdio, for a local agent
-# POST /mcp                    # the same tools over HTTP, for a remote one
-pliny serve                   # HTTP API + dashboard
-```
-
-The fourth is the Telegram bot; see [Telegram bot](#telegram-bot).
+| Surface | Reached by | Built for |
+|---|---|---|
+| CLI | `pliny <verb>` | scripting and headless capture; 18 verbs |
+| MCP (stdio) | `pliny mcp` | an agent on the same machine |
+| MCP (HTTP) | `POST /mcp` | an agent anywhere else — the same 11 tools |
+| HTTP API | `pliny serve` | other programs; no authentication, so loopback by default |
+| Dashboard | `http://127.0.0.1:3131` | reading, searching, editing, browsing |
+| Telegram | `PLINY_TELEGRAM_TOKEN=… pliny serve` | sending a link from a phone |
+| Browser extension | `browser-ext/` | capturing the page you are on |
+| RSS monitor | `pliny rss feeds.txt` | new posts, ingested without being asked |
 
 **MCP tools** (11): `search`, `ingest`, `note`, `get_entry`, `list_collections`,
 `list_collection_entries`, `create_collection`, `add_to_collection`,
@@ -61,12 +82,12 @@ on `/api/entry/:id`, or the dashboard.
 
 ## What it does today
 
-- **Extraction** — Web (readability), X/Twitter (threads), GitHub (README), YouTube (captions), Reddit (comments)
-- **Notes** — plain text, alongside URLs, in the same search
+- **Extraction** — Web (readability), X/Twitter (threads, no yt-dlp), GitHub (README), YouTube (captions), Reddit (comments), plus plain notes in the same store
 - **Hybrid search** — FTS5 full-text + 384-dim ONNX embeddings, fused with RRF
+- **Related entries** — nearest neighbours, with a measured similarity floor so an unrelated entry is not labelled "Related"
 - **Collections** — group entries; available in the CLI, MCP, HTTP API and dashboard
 - **Authorship** — every entry says whether a human or an agent put it there
-- **MCP server** — AI agents read and write, over stdio or POST /mcp
+- **MCP server** — AI agents read and write, over stdio or `POST /mcp`
 - **Dashboard** — React + shadcn/ui, embedded in the binary, light/dark
 - **Browser extension** — Chrome, Edge, Brave, Firefox
 - **RSS monitor** — poll feeds, auto-ingest new posts
@@ -78,16 +99,17 @@ on `/api/entry/:id`, or the dashboard.
 
 ## Install
 
-The source is **not published yet** — the repository is private — so there is
-nothing to clone today. From a checkout:
-
 ```bash
-cargo build --release
+git clone https://github.com/brsbyrk/pliny
+cd pliny
+cargo build --release      # the dashboard is embedded via rust-embed; `ui/dist` must exist
+./target/release/pliny setup   # downloads all-MiniLM-L6-v2 (86 MB ONNX); keyword search works without it
+./target/release/pliny serve   # dashboard + API on http://127.0.0.1:3131
 ```
 
-One binary, no external dependencies. The dashboard is embedded via `rust-embed`.
-
-Running it as an always-on service on your own server? See [docs/self-hosting.md](docs/self-hosting.md).
+`rust-version` is 1.87 and the crate is edition 2024. One binary, no external
+services. Running it as an always-on service on your own box — a systemd user
+unit, `PLINY_DATA_DIR`, `PLINY_HOST` — is [docs/self-hosting.md](docs/self-hosting.md).
 
 ## Usage
 
@@ -126,8 +148,6 @@ a warning naming what that exposes.
 # For agents
 pliny mcp                       # MCP server (stdio, for an agent on this machine)
 # POST /mcp                     # MCP over HTTP (for an agent elsewhere) — same 11 tools
-
-# Serve the dashboard
 ```
 
 `collections` and `star` are **idempotent**, so they are safe to re-run from a
@@ -149,6 +169,10 @@ and `keyword_matches` as a count in the API). This is deliberate: a score
 threshold was measured and rejected, because the best vector score for gibberish
 was *higher* than for a real query, so a cut-off would keep the noise and drop the
 real match.
+
+The **related-entries** panel is the one place with a floor, and for the opposite
+reason: a "Related" list that is always full teaches you to ignore it. The floor
+is a constant in the code, measured on real pairs.
 
 ```bash
 pliny setup      # downloads all-MiniLM-L6-v2 (86MB ONNX)
@@ -193,6 +217,15 @@ The layout, the units and the extractor contract are in `AGENTS.md`; the design
 record — invariants, decisions and the reasons for them — is `SPEC.md`, which
 wins wherever another document disagrees with it.
 
+## Docs
+
+- [docs/positioning.md](docs/positioning.md) — what this is for, and what was cut
+- [docs/self-hosting.md](docs/self-hosting.md) — the always-on unit, ports, data dir
+- [docs/agent-workflow.md](docs/agent-workflow.md) — how an agent does link review against Pliny
+- [docs/memory.md](docs/memory.md) — the memory layer: **deferred**, and why
+- `PLAN.md` — where the work stands; a stale status there is a defect
+- `PRIVACY.md`, `TERMS.md` — the self-hosted instance this powers
+
 ## Data
 
 Stored at the OS-specific data directory (`~/Library/Application Support/pliny/` on macOS, `~/.local/share/pliny/` on Linux). Override with `PLINY_DATA_DIR`.
@@ -207,11 +240,12 @@ consistent snapshot and is safe to run while the server is up.
 cargo test     # extractors, store, search, API, MCP, CLI, backup, import, feed
 ```
 
-The suite reports its own count, and no document repeats it. This line used to
-say "136 tests" while the suite ran 147 — and `AGENTS.md` pointed here as the
-authority on the number, so the stale figure was the one an agent would read.
+The suite reports its own count and no document repeats it — an earlier README
+stated one, went stale, and was the copy an agent read.
+
+The tests worth trusting are the ones that have been **seen to fail**: `PLAN.md`
+lists each guard with the mutation that falsified it.
 
 ## License
 
-MIT — see [`LICENSE`](LICENSE). The licence file is in the repository; the
-repository itself is private for now.
+MIT — see [`LICENSE`](LICENSE).
