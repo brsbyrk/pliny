@@ -123,7 +123,7 @@ to `/data/pliny`.
 pliny stats                       # CLI, sees the same DB as the service
 pliny ingest <url>
 pliny search "how does RRF work"
-pliny mcp                         # MCP server for AI agents (stdio)
+pliny mcp                         # MCP server for AI agents (stdio; POST /mcp has the same tools)
 ```
 
 `sqlite3` is **not installed** on the server. Inspect the database with Python:

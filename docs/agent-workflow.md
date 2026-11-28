@@ -18,7 +18,9 @@ adding a claims table.
 
 ## The loop
 
-1. **Capture** — `pliny ingest <url>`. Pliny owns this; it already handles X / GitHub / Reddit / YouTube
+1. **Capture** — `pliny ingest <url>` from a shell, or `tools/call ingest` when the
+   agent does it: both run the same extractor and the MCP write is stored as
+   `author = agent:mcp`. Pliny owns this; it already handles X / GitHub / Reddit / YouTube
    / web with the hard-won failure modes (404 vs 429, Reddit RSS, `EntryId::from_url`).
 2. **Evidence** — `/data/extract/extract.sh <url>` when the item needs an artefact Pliny should not
    store: a PDF, a video, a filmstrip, a 90-second transcript. Write nothing else.

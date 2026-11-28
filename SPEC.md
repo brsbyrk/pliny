@@ -137,6 +137,11 @@ Falsified the way the canon requires: break the UI build and `cargo build` exits
 Adding a feature to one surface means adding it to the others in the same change.
 The CLI and MCP have no other way to reach it.
 
+**Every tool an MCP surface advertises must be CALLED by a test on each
+transport.** A `tools/list` assertion proves presence, not function: `ingest`
+panicked on every call — `Cannot start a runtime from within a runtime` — for as
+long as the suite checked only the list and called only `note` and `search`.
+
 ## The document set
 
 The canon's six (`brs`, `conventions/documents.md`), and what each owns:

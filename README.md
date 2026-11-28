@@ -26,9 +26,11 @@ below is measured on.
   `cargo clippy -D warnings`, the whole suite. CI runs the full gate on every
   push — the same three, plus the UI typecheck and the extension lint and e2e
   ([`.github/workflows/gate.yml`](.github/workflows/gate.yml)).
-- **The agent path is wired and tested, and has not written to this instance
-  yet.** All 2,644 entries are `author = human`; `agent:mcp` writes are covered
-  by `tests/mcp.rs`. Treat the agent half as proven by test, not by mileage.
+- **The agent path works on both transports and has not written to this instance
+  yet.** `ingest` is CALLED by a test over stdio and over `POST /mcp`, and both
+  guards were seen red first; `note` has its own write test. All 2,644 entries
+  here are still `author = human` — the agent half is proven by test and by a
+  scratch store, not by mileage.
 - Collections and stars are implemented across all four surfaces and are **unused
   on this corpus** (0 collections, 0 stars). Present, not yet exercised.
 
