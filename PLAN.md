@@ -60,6 +60,14 @@ Proven by a green gate and by tests that have been seen to fail:
   said 4, and the panel reported "Restored". Falsified: with the reload removed,
   `sync_restore_takes_effect_without_a_restart` fails **4 vs 3**. Verified live:
   the header count went 4 → 3 with no restart, and `/api/stats` and the file agree.
+- **`tools/call ingest` answers on both transports.** `tool_ingest` blocked on
+  the runtime that was already driving it, so every call panicked
+  (`Cannot start a runtime from within a runtime`): over stdio the server died,
+  over `POST /mcp` the connection dropped. The dispatcher is async now and awaits
+  the extractor. Guards, both seen red:
+  `an_ingest_over_mcp_stores_the_page_and_attributes_it_to_the_agent` (stdio: the
+  reply was missing entirely) and `mcp_over_http_ingests_a_page_and_returns_it`
+  (HTTP: panic at the old `block_on` line).
 - **CI runs the gate** on `main` and on pull requests
   (`.github/workflows/gate.yml`), including a runtime step that starts the real
   binary so the extension's live section runs rather than skipping. Green on the
@@ -75,23 +83,35 @@ Proven by a green gate and by tests that have been seen to fail:
   the bundle must contain a string only the new build introduces. The deploy that
   shipped a stale UI is why this check exists.
 
-Not proven: see `Unverified` in `out/REPORT-2026-10-14.md`.
+Not proven: see `Unverified` in `out/REPORT-2026-10-31.md`.
 
 ## Next, numbered
 
-1. **A ratatui CLI mirroring the dashboard.** Deferred by the owner ("do it
-   later"). — recommendation: **skip until asked**, the CLI verbs already cover
-   the surface and a TUI is a second UI to keep honest.
-2. **A similarity floor for the vector leg.** Measured to be harmful on the only
-   data we have: gibberish scored +0.1408 against a real query's +0.0889. —
-   recommendation: **skip**; `keyword_matches` gives the honesty a floor would be
-   pretending to give. Revisit with a labelled corpus, not with an intuition.
-3. **`rated/` feedback loop** — nothing consumes a rating today. —
-   recommendation: **skip**, it is the same write-only shape as the removed graph.
-4. **Agent workflow** — how a link becomes a note. `docs/agent-workflow.md` carries the procedure,
-   the template prompt and four phases, each with a falsifier; only Phase 1 (receipt expiry) is code.
-   — recommendation: **do Phase 0 next.** It is an hour, and it decides where the evidence lives:
-   Pliny or `/data/extract`.
+1. **Deploy the ingest fix and prove the live surface.** Falsifier: an `ingest`
+   call to `http://192.168.1.106:3131/mcp` answers with JSON-RPC and the journal
+   shows no panic; `/proc/<pid>/exe` is the binary built after the fix.
+2. **Two tests assert nothing.** `tests/github_extractor.rs::extract_readme_from_main`
+   and `tests/reddit_extractor.rs::extract_post_with_comments` register a mock,
+   call nothing and assert nothing — 2 of 154. — default: **delete both**; the
+   extractors call fixed hosts, so a mock cannot intercept them without injecting
+   a base URL, which is not worth a refactor for two tests.
+3. **The Telegram poll error drops the reason.** `Telegram API returned ok=false`
+   carries neither `error_code` nor `description`, so the failures logged since
+   2026-11-26 cannot be diagnosed. Also `/status` was stored as a note: bot
+   commands must be ignored, not saved.
+4. **Adopt `POST /mcp` in the Hermes client config**, replacing the ssh stdio
+   bridge once 1 is verified.
+5. **Agent workflow Phase 0** — ingest 3 existing items and compare each entry's
+   text against the item dir. (Was 4.)
+6. **A similarity floor for the vector leg.** Measured harmful on the only data
+   we have: gibberish scored +0.1408 against a real query's +0.0889. —
+   recommendation: **skip**; `keyword_matches` gives the honesty a floor would
+   pretend to give. Revisit with a labelled corpus.
+7. **`rated/` feedback loop** — nothing consumes a rating today. —
+   recommendation: **skip**, the same write-only shape as the removed graph.
+8. **A ratatui CLI mirroring the dashboard.** Deferred by the owner. —
+   recommendation: **skip until asked**; the CLI verbs cover the surface and a
+   TUI is a second UI to keep honest.
 
 ## Open items
 
