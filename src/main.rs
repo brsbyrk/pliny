@@ -231,7 +231,7 @@ async fn main() -> anyhow::Result<()> {
         }
         Command::Mcp => {
             let config = pliny::config::Config::from_env();
-            pliny::mcp::run(&config)?;
+            pliny::mcp::run(&config).await?;
         }
         Command::Setup => {
             let config = pliny::config::Config::from_env();

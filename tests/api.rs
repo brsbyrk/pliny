@@ -328,6 +328,51 @@ async fn mcp_over_http_rejects_a_malformed_message_with_400() {
     assert_eq!(body["error"]["code"], -32700, "JSON-RPC parse error code");
 }
 
+/// The same dispatcher, on the transport the network uses: `ingest` MUST answer
+/// from an axum handler. The old implementation blocked on the runtime that was
+/// driving it, so the request never answered at all.
+#[tokio::test]
+async fn mcp_over_http_ingests_a_page_and_returns_it() {
+    let app = make_app();
+    let server = MockServer::start();
+    let _page = server.mock(|when, then| {
+        when.method(GET).path("/article");
+        then.status(200)
+            .header("content-type", "text/html")
+            .body(ARTICLE_HTML);
+    });
+
+    let (status, body) = req_json(
+        &app,
+        "POST",
+        "/mcp",
+        Some(rpc(
+            1,
+            "tools/call",
+            serde_json::json!({
+                "name": "ingest",
+                "arguments": { "url": server.url("/article") }
+            }),
+        )),
+    )
+    .await;
+    assert_eq!(status, 200, "ingest over HTTP must answer: {body}");
+    let reply = body["result"]["content"][0]["text"]
+        .as_str()
+        .unwrap_or_default();
+    assert!(
+        reply.starts_with("Ingested:"),
+        "the page must be stored, not dropped: {reply}"
+    );
+
+    let (status, body) = req_json(&app, "GET", "/api/entries?q=async", None).await;
+    assert_eq!(status, 200);
+    assert_eq!(
+        body["keyword_matches"], 1,
+        "the ingested page must be searchable: {body}"
+    );
+}
+
 /// A missing entry is a 404, not a 200 with an error body inside it.
 ///
 /// The status code is the interface: a client that checks `response.ok` -- which

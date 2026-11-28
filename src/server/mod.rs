@@ -763,7 +763,7 @@ async fn mcp_http(State(state): State<Arc<AppState>>, body: axum::body::Bytes) -
     };
 
     let mcp = crate::mcp::McpServer::new(Arc::clone(&state.store), state.embedder.clone());
-    match mcp.handle_message(&msg) {
+    match mcp.handle_message(&msg).await {
         Some(reply) => Json(reply).into_response(),
         // A notification gets no body, per JSON-RPC.
         None => StatusCode::ACCEPTED.into_response(),

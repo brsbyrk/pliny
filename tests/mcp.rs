@@ -18,6 +18,8 @@ use std::io::Write;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 
+use httpmock::prelude::*;
+
 fn tmp_dir(tag: &str) -> PathBuf {
     let d = std::env::temp_dir().join(format!("pliny-mcp-{}-{tag}", std::process::id()));
     let _ = std::fs::remove_dir_all(&d);
@@ -216,6 +218,74 @@ fn a_note_written_over_mcp_is_readable_and_attributed() {
         author, "agent:mcp",
         "the MCP surface must not be attributed to the human"
     );
+}
+
+/// A page served locally: the extractor runs for real, only the host is local,
+/// so the test does not depend on the network.
+const ARTICLE: &str = r#"<!DOCTYPE html>
+<html>
+<head><title>Receipts in practice</title></head>
+<body>
+    <article>
+        <h1>Receipts in practice</h1>
+        <p>An agent may write into a knowledge base, but the write is only
+        trustworthy when the entry records who wrote it, where it came from and
+        when. This paragraph gives readability a body to keep.</p>
+        <p>A second paragraph adds enough text for the extractor to treat this
+        page as an article rather than a stub, which is what the capture path
+        must do for every link an agent saves.</p>
+    </article>
+</body>
+</html>"#;
+
+/// `ingest` is the capture tool, and it was the ONE tool no test called.
+///
+/// It also proves the extractor runs inside the async dispatcher: the previous
+/// implementation blocked on the runtime that was driving it, so this call never
+/// returned a reply — the stdio process panicked and died.
+#[test]
+fn an_ingest_over_mcp_stores_the_page_and_attributes_it_to_the_agent() {
+    let dir = tmp_dir("ingest");
+    let server = MockServer::start();
+    let _page = server.mock(|when, then| {
+        when.method(GET).path("/article");
+        then.status(200)
+            .header("content-type", "text/html")
+            .body(ARTICLE);
+    });
+
+    let responses = mcp(
+        &dir,
+        &session(vec![
+            call(
+                2,
+                "ingest",
+                serde_json::json!({ "url": server.url("/article") }),
+            ),
+            call(3, "search", serde_json::json!({ "query": "receipts" })),
+        ]),
+    );
+
+    let reply = text(response(&responses, 2));
+    assert!(
+        reply.starts_with("Ingested:"),
+        "ingest must answer with the stored entry, not die: {reply}"
+    );
+    let id = saved_id(&reply);
+
+    let found = text(response(&responses, 3));
+    assert!(
+        found.contains("Receipts in practice"),
+        "the ingested page must be searchable: {found}"
+    );
+
+    let conn = rusqlite::Connection::open(dir.join("pliny.db")).unwrap();
+    let author: String = conn
+        .query_row("SELECT author FROM entries WHERE id = ?1", [&id], |r| {
+            r.get(0)
+        })
+        .unwrap();
+    assert_eq!(author, "agent:mcp", "an MCP ingest is an agent write");
 }
 
 #[test]

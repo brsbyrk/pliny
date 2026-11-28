@@ -1,13 +1,19 @@
-//! MCP (Model Context Protocol) server — stdio transport.
+//! MCP (Model Context Protocol) server — stdio and HTTP transports.
 //!
 //! Exposes Pliny's knowledge base to any MCP-capable AI agent
-//! (Claude Code, Cursor, etc.). Reads JSON-RPC messages from stdin,
-//! writes responses to stdout, one message per line.
+//! (Claude Code, Cursor, etc.). Over stdio it reads JSON-RPC messages from
+//! stdin and writes responses to stdout, one message per line; over HTTP the
+//! server answers `POST /mcp` with one JSON-RPC reply per request.
+//!
+//! Both transports call the SAME async dispatcher. It is async because a tool
+//! fetches a URL: blocking on the runtime that is driving the call panics
+//! (`Cannot start a runtime from within a runtime`) and takes the caller's
+//! server with it.
 
 use anyhow::Result;
 use serde_json::{Value, json};
-use std::io::{BufRead, Write};
 use std::sync::Arc;
+use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufReader};
 
 use crate::search::Embedder;
 use crate::store::Store;
@@ -16,7 +22,7 @@ use crate::store::Store;
 const PROTOCOL_VERSION: &str = "2024-11-05";
 
 /// Entry point — open the store, load the embedder, run the stdio loop.
-pub fn run(config: &crate::config::Config) -> Result<()> {
+pub async fn run(config: &crate::config::Config) -> Result<()> {
     let db_path = crate::config::db_path(&config.data_dir);
     let store = Arc::new(Store::open(&db_path)?);
 
@@ -25,7 +31,7 @@ pub fn run(config: &crate::config::Config) -> Result<()> {
     let embedder = crate::search::load_for(&store).map(Arc::new);
 
     let server = McpServer::new(store, embedder);
-    server.run()
+    server.run().await
 }
 
 /// The MCP server — holds the store and optional embedder.
@@ -46,13 +52,11 @@ impl McpServer {
     }
 
     /// Run the server loop until stdin closes.
-    pub fn run(&self) -> Result<()> {
-        let stdin = std::io::stdin();
-        let stdout = std::io::stdout();
-        let mut out = stdout.lock();
+    pub async fn run(&self) -> Result<()> {
+        let mut lines = BufReader::new(tokio::io::stdin()).lines();
+        let mut out = tokio::io::stdout();
 
-        for line in stdin.lock().lines() {
-            let line = line?;
+        while let Some(line) = lines.next_line().await? {
             if line.trim().is_empty() {
                 continue;
             }
@@ -62,11 +66,11 @@ impl McpServer {
             };
 
             // Notifications get no reply; `handle_message` returns None for them.
-            let Some(payload) = self.handle_message(&msg) else {
+            let Some(payload) = self.handle_message(&msg).await else {
                 continue;
             };
-            writeln!(out, "{}", payload)?;
-            out.flush()?;
+            out.write_all(format!("{payload}\n").as_bytes()).await?;
+            out.flush().await?;
         }
         Ok(())
     }
@@ -76,14 +80,14 @@ impl McpServer {
     ///
     /// Both transports call this: the stdio loop and `POST /mcp`. One dispatcher
     /// is the point — a second copy would drift, and the tools are the product.
-    pub fn handle_message(&self, msg: &Value) -> Option<Value> {
+    pub async fn handle_message(&self, msg: &Value) -> Option<Value> {
         // A notification has no id. `notifications/initialized` is the common one.
         let id = msg.get("id")?.clone();
         let method = msg.get("method").and_then(|m| m.as_str()).unwrap_or("");
         let params = msg.get("params").cloned().unwrap_or(json!({}));
 
         let mut payload = json!({ "jsonrpc": "2.0", "id": id });
-        match self.handle(method, params) {
+        match self.handle(method, params).await {
             Ok(result) => payload["result"] = result,
             Err(e) => {
                 payload["error"] = json!({ "code": -32000, "message": e });
@@ -93,12 +97,12 @@ impl McpServer {
     }
 
     /// Dispatch one JSON-RPC request by method name. Err carries the JSON-RPC error message for an unknown method or a failing tool.
-    fn handle(&self, method: &str, params: Value) -> Result<Value, String> {
+    async fn handle(&self, method: &str, params: Value) -> Result<Value, String> {
         match method {
             "initialize" => Ok(self.initialize()),
             "ping" => Ok(json!({})),
             "tools/list" => Ok(self.tools_list()),
-            "tools/call" => self.tools_call(params),
+            "tools/call" => self.tools_call(params).await,
             _ => Err(format!("Unknown method: {method}")),
         }
     }
@@ -247,7 +251,7 @@ impl McpServer {
     }
 
     /// Run the tool named in `params` and wrap its text as an MCP content block. Err when the name is unknown or the tool fails.
-    fn tools_call(&self, params: Value) -> Result<Value, String> {
+    async fn tools_call(&self, params: Value) -> Result<Value, String> {
         let name = params
             .get("name")
             .and_then(|n| n.as_str())
@@ -256,7 +260,7 @@ impl McpServer {
 
         let text = match name {
             "search" => self.tool_search(&args),
-            "ingest" => self.tool_ingest(&args),
+            "ingest" => self.tool_ingest(&args).await,
             "note" => self.tool_note(&args),
             "get_entry" => self.tool_get_entry(&args),
             "list_collections" => self.tool_list_collections(&args),
@@ -326,7 +330,7 @@ impl McpServer {
     }
 
     /// Fetch and extract one URL and store it. Reports whether it was newly stored or already present.
-    fn tool_ingest(&self, args: &Value) -> Result<String, String> {
+    async fn tool_ingest(&self, args: &Value) -> Result<String, String> {
         let url = args
             .get("url")
             .and_then(|u| u.as_str())
@@ -336,8 +340,8 @@ impl McpServer {
             .build()
             .map_err(|e| e.to_string())?;
 
-        let entry = tokio::runtime::Handle::current()
-            .block_on(crate::extractors::extract(&client, url))
+        let entry = crate::extractors::extract(&client, url)
+            .await
             .map_err(|e| e.to_string())?;
 
         match entry {
