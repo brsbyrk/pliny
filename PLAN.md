@@ -72,6 +72,13 @@ Proven by a green gate and by tests that have been seen to fail:
   `POST /mcp` answers HTTP 200 `Could not extract` with no panic, and a real
   ingest through the deployed release binary on a scratch store stored
   `example.com`, found it by search and recorded `author = agent:mcp`.
+- **No test asserts nothing.** Two placeholders in the extractor suites
+  (`github_extractor::extract_readme_from_main`,
+  `reddit_extractor::extract_post_with_comments`) registered an httpmock server
+  the extractor never calls and asserted nothing — they were 2 of 154. Deleted
+  2026-11-28: the extractors fetch fixed hosts, so a mock cannot intercept them
+  without a base-URL seam, which is not worth a refactor for two tests. 152
+  tests, each with an assertion.
 - **CI runs the gate** on `main` and on pull requests
   (`.github/workflows/gate.yml`), including a runtime step that starts the real
   binary so the extension's live section runs rather than skipping. Green on the
@@ -91,26 +98,21 @@ Not proven: see `Unverified` in `out/REPORT-2026-10-31.md`.
 
 ## Next, numbered
 
-1. **Two tests assert nothing.** `tests/github_extractor.rs::extract_readme_from_main`
-   and `tests/reddit_extractor.rs::extract_post_with_comments` register a mock,
-   call nothing and assert nothing — 2 of 154. — default: **delete both**; the
-   extractors call fixed hosts, so a mock cannot intercept them without injecting
-   a base URL, which is not worth a refactor for two tests.
-2. **The Telegram poll error drops the reason.** `Telegram API returned ok=false`
+1. **The Telegram poll error drops the reason.** `Telegram API returned ok=false`
    carries neither `error_code` nor `description`, so the failures logged since
    2026-11-26 cannot be diagnosed. Also `/status` was stored as a note: bot
    commands must be ignored, not saved.
-3. **Adopt `POST /mcp` in the Hermes client config**, replacing the ssh stdio
+2. **Adopt `POST /mcp` in the Hermes client config**, replacing the ssh stdio
    bridge now that the live endpoint is verified.
-4. **Agent workflow Phase 0** — ingest 3 existing items and compare each entry's
+3. **Agent workflow Phase 0** — ingest 3 existing items and compare each entry's
    text against the item dir. (Was 4.)
-5. **A similarity floor for the vector leg.** Measured harmful on the only data
+4. **A similarity floor for the vector leg.** Measured harmful on the only data
    we have: gibberish scored +0.1408 against a real query's +0.0889. —
    recommendation: **skip**; `keyword_matches` gives the honesty a floor would
    pretend to give. Revisit with a labelled corpus.
-6. **`rated/` feedback loop** — nothing consumes a rating today. —
+5. **`rated/` feedback loop** — nothing consumes a rating today. —
    recommendation: **skip**, the same write-only shape as the removed graph.
-7. **A ratatui CLI mirroring the dashboard.** Deferred by the owner. —
+6. **A ratatui CLI mirroring the dashboard.** Deferred by the owner. —
    recommendation: **skip until asked**; the CLI verbs cover the surface and a
    TUI is a second UI to keep honest.
 
