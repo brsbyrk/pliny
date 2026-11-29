@@ -678,7 +678,7 @@ pub async fn revalidate(
         }
     }
     println!(
-        "\n{same} same, {changed} changed, {gone} gone, {edited} edited, {failed} failed of {}",
+        "\n{same} same, {changed} differs, {gone} gone, {edited} edited, {failed} failed of {}",
         checked.len()
     );
     println!("Nothing was written: a receipt records the capture, not the latest fetch.");
