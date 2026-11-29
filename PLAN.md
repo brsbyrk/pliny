@@ -128,12 +128,13 @@ Not proven: see `Unverified` in `out/REPORT-2026-11-28.md`.
 
 ## Next, numbered
 
-1. **YouTube transcripts: the caption endpoint is dead to us.** `timedtext`
-   answered 200 with zero bytes on six URL variants (as-is, `fmt=json3/srv1/srv3`,
-   the plain `lang`+`v` form), and an innertube `get_transcript` probe answered
-   400 without a PO token. — decision: build a PO-token/innertube path, or drop
-   the transcript promise. **Recommendation: drop the promise until a PO-token
-   path is proven**; a video entry is still a valid receipt.
+1. **YouTube captions — task noted, not dropped.** `docs/youtube-captions.md`
+   carries the measurements (`timedtext` answered 200 with zero bytes on six
+   variants; `get_transcript` answered 400 without a visitor/PO context), the
+   four options and their trades, and a falsifier: one transcript segment for
+   three videos, one of them auto-generated. The recommendation inside is to try
+   the innertube path first; the owner asked for the task, not for the promise to
+   be dropped.
 2. **Phase 1 — receipt expiry**: `content_hash` at capture and a `revalidate`
    verb. The only phase that adds code; its falsifier is in
    `docs/agent-workflow.md`.
