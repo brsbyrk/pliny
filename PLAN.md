@@ -72,6 +72,12 @@ Proven by a green gate and by tests that have been seen to fail:
   `POST /mcp` answers HTTP 200 `Could not extract` with no panic, and a real
   ingest through the deployed release binary on a scratch store stored
   `example.com`, found it by search and recorded `author = agent:mcp`.
+- **The Hermes client speaks MCP to `POST /mcp`.** `mcp_servers.pliny` is a URL
+  entry with `enabled: true`; `command` and `args` were unset, so the ssh stdio
+  bridge is out of the config. `hermes mcp test pliny` connected in 646 ms and
+  listed 11 tools, and a fresh session called `mcp__pliny__search` and got a real
+  entry id — the only proof that an agent's toolset loads. `~/bin/pliny-mcp` on
+  the box is now unused; it was kept, not deleted.
 - **A Telegram poll failure says what the API said, and a command never becomes a
   note.** The poll logged `Telegram API returned ok=false` and dropped
   `error_code`/`description`, so the failures logged since 2026-11-26 were
@@ -107,21 +113,19 @@ Proven by a green gate and by tests that have been seen to fail:
   the bundle must contain a string only the new build introduces. The deploy that
   shipped a stale UI is why this check exists.
 
-Not proven: see `Unverified` in `out/REPORT-2026-10-31.md`.
+Not proven: see `Unverified` in `out/REPORT-2026-11-28.md`.
 
 ## Next, numbered
 
-1. **Adopt `POST /mcp` in the Hermes client config**, replacing the ssh stdio
-   bridge now that the live endpoint is verified.
-2. **Agent workflow Phase 0** — ingest 3 existing items and compare each entry's
-   text against the item dir. (Was 4.)
-3. **A similarity floor for the vector leg.** Measured harmful on the only data
+1. **Agent workflow Phase 0** — ingest 3 existing items and compare each entry's
+   text against the item dir.
+2. **A similarity floor for the vector leg.** Measured harmful on the only data
    we have: gibberish scored +0.1408 against a real query's +0.0889. —
    recommendation: **skip**; `keyword_matches` gives the honesty a floor would
    pretend to give. Revisit with a labelled corpus.
-4. **`rated/` feedback loop** — nothing consumes a rating today. —
+3. **`rated/` feedback loop** — nothing consumes a rating today. —
    recommendation: **skip**, the same write-only shape as the removed graph.
-5. **A ratatui CLI mirroring the dashboard.** Deferred by the owner. —
+4. **A ratatui CLI mirroring the dashboard.** Deferred by the owner. —
    recommendation: **skip until asked**; the CLI verbs cover the surface and a
    TUI is a second UI to keep honest.
 
