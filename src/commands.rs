@@ -665,6 +665,10 @@ pub async fn revalidate(
             now,
             c.url
         );
+        if let Some((stored_line, fresh_line)) = &c.detail {
+            println!("    - {stored_line}");
+            println!("    + {fresh_line}");
+        }
         match c.verdict {
             pliny::revalidate::Verdict::Same => same += 1,
             pliny::revalidate::Verdict::Changed => changed += 1,

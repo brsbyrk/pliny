@@ -131,11 +131,12 @@ empty `Transcript:` heading; it now says `[No transcript available]`. **Conclusi
 in `/data/extract`; Pliny holds the receipt.**
 
 **Phase 1 result (2026-11-29).** 20 entries, four per source, checked against a snapshot of the live
-base: **8 same, 7 changed, 2 gone, 3 failed**. The "changed" claim did not survive its own falsifier:
+base: **8 same, 7 differ, 2 gone, 3 failed**. The "changed" claim did not survive its own falsifier:
 3 of the 7 came from our extractor fix (a uniform +20 characters — the empty `Transcript:` heading
 replaced by the honest text), and 4 of the 7 are README churn (a badge/stats block, one small link
-addition). Reddit could not be checked at all — 3 of 4 `.json` fetches failed from this box. `same`
-and `gone` held for 12 of 20. The verb writes nothing.
+addition). The label is now **`differs`**, and the verb prints the first differing line pair so the
+reader judges what moved. Reddit could not be checked at all — 3 of 4 `.json` fetches failed from
+this box. `same` and `gone` held for 12 of 20. The verb writes nothing.
 
 **Phase 1 is the only code.** Everything else is a document and a habit.
 

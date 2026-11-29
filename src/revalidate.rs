@@ -30,10 +30,14 @@ pub enum Verdict {
 
 impl Verdict {
     /// Short label for the table and the summary line.
+    ///
+    /// `Changed` reads as "differs", not "the source changed": the hash moves
+    /// for three different reasons (the source, our extractor, dynamic content),
+    /// and a label that claims the first names a cause the check did not measure.
     pub fn as_str(self) -> &'static str {
         match self {
             Verdict::Same => "same",
-            Verdict::Changed => "changed",
+            Verdict::Changed => "differs",
             Verdict::Gone => "gone",
             Verdict::Edited => "edited",
             Verdict::Failed => "failed",
@@ -80,6 +84,39 @@ pub struct Checked {
     pub stored_chars: usize,
     /// Length of the freshly extracted content, when there was one.
     pub fresh_chars: Option<usize>,
+    /// For a `differs` verdict: the first line pair that does not match
+    /// (stored, fresh), truncated. The reader judges what moved.
+    pub detail: Option<(String, String)>,
+}
+
+/// The first line pair that differs between two texts, each side truncated.
+///
+/// Lines are compared after trimming, so a reflow alone is not a difference —
+/// the same normalization the hash uses. A side that ran out prints
+/// `(nothing)`.
+fn first_difference(stored: &str, fresh: &str) -> Option<(String, String)> {
+    let mut old = stored.lines().filter(|l| !l.trim().is_empty());
+    let mut new = fresh.lines().filter(|l| !l.trim().is_empty());
+    loop {
+        match (old.next(), new.next()) {
+            (Some(a), Some(b)) if a.trim() == b.trim() => continue,
+            (Some(a), Some(b)) => return Some((truncate(a), truncate(b))),
+            (Some(a), None) => return Some((truncate(a), "(nothing)".to_string())),
+            (None, Some(b)) => return Some(("(nothing)".to_string(), truncate(b))),
+            (None, None) => return None,
+        }
+    }
+}
+
+/// One line, cut to fit a terminal row without wrapping.
+fn truncate(line: &str) -> String {
+    const MAX: usize = 110;
+    let trimmed = line.trim();
+    if trimmed.chars().count() <= MAX {
+        return trimmed.to_string();
+    }
+    let cut: String = trimmed.chars().take(MAX).collect();
+    format!("{cut}…")
 }
 
 /// Re-fetch and compare up to `limit` entries, newest first, optionally one type.
@@ -98,6 +135,10 @@ pub async fn run(store: Arc<Store>, kind: Option<&str>, limit: usize) -> Result<
             Err(_) => Fresh::Failed,
         };
         let verdict = classify(&stored, captured.as_deref(), &fresh);
+        let detail = match (&verdict, &fresh) {
+            (Verdict::Changed, Fresh::Text(text)) => first_difference(&stored, text),
+            _ => None,
+        };
         let fresh_chars = match &fresh {
             Fresh::Text(text) => Some(text.chars().count()),
             Fresh::Gone | Fresh::Failed => None,
@@ -108,6 +149,7 @@ pub async fn run(store: Arc<Store>, kind: Option<&str>, limit: usize) -> Result<
             verdict,
             stored_chars: stored.chars().count(),
             fresh_chars,
+            detail,
         });
     }
     Ok(out)
@@ -142,6 +184,37 @@ mod tests {
             classify(STORED, None, &Fresh::Text("A new abstract.".to_string())),
             Verdict::Changed
         );
+    }
+
+    #[test]
+    fn a_difference_is_labelled_differs_not_changed() {
+        // The label must not claim a cause the check did not measure: the source,
+        // our extractor and dynamic badges all move the hash.
+        assert_eq!(Verdict::Changed.as_str(), "differs");
+    }
+
+    #[test]
+    fn the_first_difference_names_the_line_pair() {
+        let stored = "intro line\nword count: 12\nfooter";
+        let fresh = "intro line\nword count: 13\nfooter";
+        assert_eq!(
+            first_difference(stored, fresh),
+            Some(("word count: 12".to_string(), "word count: 13".to_string()))
+        );
+        // A reflow alone is not a difference, and a missing line is named.
+        let reflowed = "intro line\n\nword count: 12\nfooter";
+        assert_eq!(first_difference(stored, reflowed), None);
+        assert_eq!(
+            first_difference("a\nb", "a"),
+            Some(("b".to_string(), "(nothing)".to_string()))
+        );
+    }
+
+    #[test]
+    fn a_long_line_is_truncated_for_the_row() {
+        let long = "x".repeat(200);
+        let (old, _) = first_difference(&long, "short").expect("a difference");
+        assert_eq!(old.chars().count(), 111, "110 characters plus the ellipsis");
     }
 
     #[test]

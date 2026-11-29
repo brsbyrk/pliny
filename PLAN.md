@@ -83,6 +83,13 @@ Proven by a green gate and by tests that have been seen to fail:
   `a_player_response_with_trailing_script_still_parses`. X: the tweet is stored
   (232 chars); its article was unreadable at review and still is. Two entries in
   the base are now `agent:mcp`.
+- **Phase 1 exists and its change claim is narrowed.** `content_hash` (SHA-256 of
+  the whitespace-normalised text) is written by the single write path, nullable,
+  never backfilled, never rewritten by an edit; `pliny revalidate` reports
+  same / differs / gone / edited / failed and prints the first differing line
+  pair for `differs`. Measured on 20 entries: 8 same, 7 differ (3 caused by our
+  own extractor fix, 4 by README churn), 2 gone, 3 failed (Reddit refused 3 of 4
+  fetches from the box). Read-only, and CLI-only by declaration in `SPEC.md`.
 - **The Hermes client speaks MCP to `POST /mcp`.** `mcp_servers.pliny` is a URL
   entry with `enabled: true`; `command` and `args` were unset, so the ssh stdio
   bridge is out of the config. `hermes mcp test pliny` connected in 646 ms and
@@ -135,23 +142,15 @@ Not proven: see `Unverified` in `out/REPORT-2026-11-28.md`.
    three videos, one of them auto-generated. The recommendation inside is to try
    the innertube path first; the owner asked for the task, not for the promise to
    be dropped.
-2. **Phase 1 is built and its change claim is falsified.** 20 entries re-checked
-   (8 same, 7 changed, 2 gone, 3 failed — the full table is in
-   `docs/agent-workflow.md`). 3 of the 7 "changed" are our own extractor fix
-   (uniform +20 chars), 4 are README churn; Reddit cannot be checked from this
-   box at all. **Recommendation: narrow the verb, do not delete it** — report
-   "the text differs" with the first differing lines and per-source noise, and
-   keep `same`/`gone` (12 of 20 held). Deletion would also throw away the
-   capture hash, which is what detects an edited entry.
-3. **Phase 2 — the template adopted** on two items already analysed by hand.
-4. **Phase 3 — the loop in use** for one week.
-5. **A similarity floor for the vector leg.** Measured harmful on the only data
+2. **Phase 2 — the template adopted** on two items already analysed by hand.
+3. **Phase 3 — the loop in use** for one week.
+4. **A similarity floor for the vector leg.** Measured harmful on the only data
    we have: gibberish scored +0.1408 against a real query's +0.0889. —
    recommendation: **skip**; `keyword_matches` gives the honesty a floor would
    pretend to give. Revisit with a labelled corpus.
-6. **`rated/` feedback loop** — nothing consumes a rating today. —
+5. **`rated/` feedback loop** — nothing consumes a rating today. —
    recommendation: **skip**, the same write-only shape as the removed graph.
-7. **A ratatui CLI mirroring the dashboard.** Deferred by the owner. —
+6. **A ratatui CLI mirroring the dashboard.** Deferred by the owner. —
    recommendation: **skip until asked**; the CLI verbs cover the surface and a
    TUI is a second UI to keep honest.
 
