@@ -135,7 +135,10 @@ Falsified the way the canon requires: break the UI build and `cargo build` exits
 | Telegram | `pliny serve` + `PLINY_TELEGRAM_TOKEN` | bot |
 
 Adding a feature to one surface means adding it to the others in the same change.
-The CLI and MCP have no other way to reach it.
+The CLI and MCP have no other way to reach it. **Declared exception: `pliny
+revalidate` is CLI-only by design** — it is an owner maintenance verb that reads
+and reports, not an entry feature, and giving it an API would invite a client to
+treat a receipt as a live mirror.
 
 **Every tool an MCP surface advertises must be CALLED by a test on each
 transport.** A `tools/list` assertion proves presence, not function: `ingest`

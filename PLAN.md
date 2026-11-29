@@ -135,9 +135,14 @@ Not proven: see `Unverified` in `out/REPORT-2026-11-28.md`.
    three videos, one of them auto-generated. The recommendation inside is to try
    the innertube path first; the owner asked for the task, not for the promise to
    be dropped.
-2. **Phase 1 — receipt expiry**: `content_hash` at capture and a `revalidate`
-   verb. The only phase that adds code; its falsifier is in
-   `docs/agent-workflow.md`.
+2. **Phase 1 is built and its change claim is falsified.** 20 entries re-checked
+   (8 same, 7 changed, 2 gone, 3 failed — the full table is in
+   `docs/agent-workflow.md`). 3 of the 7 "changed" are our own extractor fix
+   (uniform +20 chars), 4 are README churn; Reddit cannot be checked from this
+   box at all. **Recommendation: narrow the verb, do not delete it** — report
+   "the text differs" with the first differing lines and per-source noise, and
+   keep `same`/`gone` (12 of 20 held). Deletion would also throw away the
+   capture hash, which is what detects an edited entry.
 3. **Phase 2 — the template adopted** on two items already analysed by hand.
 4. **Phase 3 — the loop in use** for one week.
 5. **A similarity floor for the vector leg.** Measured harmful on the only data

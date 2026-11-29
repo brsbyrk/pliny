@@ -123,6 +123,7 @@ to `/data/pliny`.
 pliny stats                       # CLI, sees the same DB as the service
 pliny ingest <url>
 pliny search "how does RRF work"
+pliny revalidate --limit 20       # re-check captured URLs: same / changed / gone
 pliny mcp                         # MCP server for AI agents (stdio; POST /mcp has the same tools)
 ```
 

@@ -114,7 +114,7 @@ Each phase has a falsifier. A phase that cannot be falsified is a wish.
 | # | Phase | Done when | Falsifier |
 |---|---|---|---|
 | 0 | **Ingest fidelity** — ingest 3 existing items and compare the entry's text against the item dir — **DONE 2026-11-29** | you can name, for each, whether the numbers you quoted survive in Pliny | if the extracted text drops tables and transcripts, the evidence stays in `/data/extract` and Pliny stores a pointer — record which |
-| 1 | **Receipt expiry** — `content_hash` at capture + a `revalidate` verb that re-fetches, re-extracts, compares | 20 items re-checked, each flagged same / changed / gone | if more than a small fraction of flags are spurious (dynamic pages, paywalls, A/B), delete the verb |
+| 1 | **Receipt expiry** — `content_hash` at capture + a `revalidate` verb that re-fetches, re-extracts, compares — **DONE 2026-11-29, claim falsified** | 20 items re-checked, each flagged same / changed / gone | if more than a small fraction of flags are spurious (dynamic pages, paywalls, A/B), delete the verb |
 | 2 | **Template adopted** — this file + the prompt, run on 2 items already analysed by hand | the output reproduces the known-good note's bottom line and its omissions section | if the template produces prose that cannot be told from a summary, the labels are not doing work — rewrite the prompt, not the notes |
 | 3 | **Loop in use** — one week of real links through steps 1–4 | notes cite their item dir; BBB filing is offered every time | if no note cites an item dir after a week, the loop is theatre; cut it back to capture only |
 
@@ -129,6 +129,13 @@ Each phase has a falsifier. A phase that cannot be falsified is a wish.
 The caption endpoint answered 200 with zero bytes on six URL variants, and the entry used to show an
 empty `Transcript:` heading; it now says `[No transcript available]`. **Conclusion: the evidence stays
 in `/data/extract`; Pliny holds the receipt.**
+
+**Phase 1 result (2026-11-29).** 20 entries, four per source, checked against a snapshot of the live
+base: **8 same, 7 changed, 2 gone, 3 failed**. The "changed" claim did not survive its own falsifier:
+3 of the 7 came from our extractor fix (a uniform +20 characters — the empty `Transcript:` heading
+replaced by the honest text), and 4 of the 7 are README churn (a badge/stats block, one small link
+addition). Reddit could not be checked at all — 3 of 4 `.json` fetches failed from this box. `same`
+and `gone` held for 12 of 20. The verb writes nothing.
 
 **Phase 1 is the only code.** Everything else is a document and a habit.
 
