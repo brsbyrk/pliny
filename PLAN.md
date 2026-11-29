@@ -72,6 +72,17 @@ Proven by a green gate and by tests that have been seen to fail:
   `POST /mcp` answers HTTP 200 `Could not extract` with no panic, and a real
   ingest through the deployed release binary on a scratch store stored
   `example.com`, found it by search and recorded `author = agent:mcp`.
+- **Phase 0 is measured: Pliny holds receipts, not evidence.** Three reviewed
+  items were ingested through `POST /mcp` and read back. Web: the page is stored
+  (5,320 chars; 5,633 on re-extract today), but 12 of the 13 numbers the note
+  took from the paper are absent and 0 of 63 table rows survive. Video: the
+  transcript is 10,432 chars in the dir and 0 in Pliny — `timedtext` answered
+  200 with zero bytes on six URL variants — and the entry had shown an empty
+  `Transcript:` heading; it now says `[No transcript available]`. Guards, both
+  seen red: `an_empty_caption_body_is_not_a_transcript`,
+  `a_player_response_with_trailing_script_still_parses`. X: the tweet is stored
+  (232 chars); its article was unreadable at review and still is. Two entries in
+  the base are now `agent:mcp`.
 - **The Hermes client speaks MCP to `POST /mcp`.** `mcp_servers.pliny` is a URL
   entry with `enabled: true`; `command` and `args` were unset, so the ssh stdio
   bridge is out of the config. `hermes mcp test pliny` connected in 646 ms and
@@ -117,15 +128,24 @@ Not proven: see `Unverified` in `out/REPORT-2026-11-28.md`.
 
 ## Next, numbered
 
-1. **Agent workflow Phase 0** — ingest 3 existing items and compare each entry's
-   text against the item dir.
-2. **A similarity floor for the vector leg.** Measured harmful on the only data
+1. **YouTube transcripts: the caption endpoint is dead to us.** `timedtext`
+   answered 200 with zero bytes on six URL variants (as-is, `fmt=json3/srv1/srv3`,
+   the plain `lang`+`v` form), and an innertube `get_transcript` probe answered
+   400 without a PO token. — decision: build a PO-token/innertube path, or drop
+   the transcript promise. **Recommendation: drop the promise until a PO-token
+   path is proven**; a video entry is still a valid receipt.
+2. **Phase 1 — receipt expiry**: `content_hash` at capture and a `revalidate`
+   verb. The only phase that adds code; its falsifier is in
+   `docs/agent-workflow.md`.
+3. **Phase 2 — the template adopted** on two items already analysed by hand.
+4. **Phase 3 — the loop in use** for one week.
+5. **A similarity floor for the vector leg.** Measured harmful on the only data
    we have: gibberish scored +0.1408 against a real query's +0.0889. —
    recommendation: **skip**; `keyword_matches` gives the honesty a floor would
    pretend to give. Revisit with a labelled corpus.
-3. **`rated/` feedback loop** — nothing consumes a rating today. —
+6. **`rated/` feedback loop** — nothing consumes a rating today. —
    recommendation: **skip**, the same write-only shape as the removed graph.
-4. **A ratatui CLI mirroring the dashboard.** Deferred by the owner. —
+7. **A ratatui CLI mirroring the dashboard.** Deferred by the owner. —
    recommendation: **skip until asked**; the CLI verbs cover the surface and a
    TUI is a second UI to keep honest.
 

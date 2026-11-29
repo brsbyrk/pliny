@@ -18,19 +18,18 @@ Single Rust binary. Local-first. No external dependencies.
 The source is **public**. One instance runs always-on and is what every number
 below is measured on.
 
-- **2,644 entries**, captured 2023-09-29 → 2026-11-24, all 2,644 embedded:
-  X 1,952 · web 333 · Reddit 151 · YouTube 109 · GitHub 98 · notes 1.
+- **2,646 entries**, captured 2023-09-29 → 2026-11-29, all 2,646 embedded:
+  X 1,953 · web 333 · Reddit 151 · YouTube 110 · GitHub 98 · notes 1.
 - **Five extractors, one store, four surfaces** (CLI, MCP, HTTP API, dashboard)
   plus the Telegram bot, the browser extension and the RSS monitor.
 - **Gate green in the deployment checkout on 2026-11-28**: `cargo fmt --check`,
   `cargo clippy -D warnings`, the whole suite. CI runs the full gate on every
   push — the same three, plus the UI typecheck and the extension lint and e2e
   ([`.github/workflows/gate.yml`](.github/workflows/gate.yml)).
-- **The agent path works on both transports and has not written to this instance
-  yet.** `ingest` is CALLED by a test over stdio and over `POST /mcp`, and both
-  guards were seen red first; `note` has its own write test. All 2,644 entries
-  here are still `author = human` — the agent half is proven by test and by a
-  scratch store, not by mileage.
+- **The agent path works on both transports, and has written to this instance.**
+  `ingest` is CALLED by a test over stdio and over `POST /mcp`, and both guards
+  were seen red first. Two entries are `agent:mcp` (the Phase 0 ingests); the
+  other 2,644 are `human`.
 - Collections and stars are implemented across all four surfaces and are **unused
   on this corpus** (0 collections, 0 stars). Present, not yet exercised.
 

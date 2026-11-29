@@ -8,13 +8,17 @@ code is right and this file is a defect.
 
 | Store | Holds | Never holds |
 |---|---|---|
-| **Pliny** | the entry: url, author, captured_at, extracted text, tags, and the receipt | the PDF, the video, the note's prose |
+| **Pliny** | the entry: url, author, captured_at, the page/post text, tags, and the receipt | the PDF, the video, the note's prose, and — today — a YouTube transcript |
 | `/data/extract/<item>/` | the evidence blob: source.json, transcript/article, frames, downloaded PDF | the conclusion |
 | **BBB** | the human note a person actually reads | machine truth |
 
 Three stores is fine when each has one job. It is not fine when a claim only exists as English inside a
 note — that is the gap this workflow closes by making the *evidence path* explicit rather than by
 adding a claims table.
+
+**Measured 2026-11-29 (Phase 0).** For the three items checked, the numbers the notes quoted came from
+the item dir, not from Pliny — the paper's tables, the video's transcript, the unreadable article.
+**A Pliny entry is a receipt.** The note must carry the dir path, or the claim has no evidence behind it.
 
 ## The loop
 
@@ -109,10 +113,22 @@ Each phase has a falsifier. A phase that cannot be falsified is a wish.
 
 | # | Phase | Done when | Falsifier |
 |---|---|---|---|
-| 0 | **Ingest fidelity** — ingest 3 existing items and compare the entry's text against the item dir | you can name, for each, whether the numbers you quoted survive in Pliny | if the extracted text drops tables and transcripts, the evidence stays in `/data/extract` and Pliny stores a pointer — record which |
+| 0 | **Ingest fidelity** — ingest 3 existing items and compare the entry's text against the item dir — **DONE 2026-11-29** | you can name, for each, whether the numbers you quoted survive in Pliny | if the extracted text drops tables and transcripts, the evidence stays in `/data/extract` and Pliny stores a pointer — record which |
 | 1 | **Receipt expiry** — `content_hash` at capture + a `revalidate` verb that re-fetches, re-extracts, compares | 20 items re-checked, each flagged same / changed / gone | if more than a small fraction of flags are spurious (dynamic pages, paywalls, A/B), delete the verb |
 | 2 | **Template adopted** — this file + the prompt, run on 2 items already analysed by hand | the output reproduces the known-good note's bottom line and its omissions section | if the template produces prose that cannot be told from a summary, the labels are not doing work — rewrite the prompt, not the notes |
 | 3 | **Loop in use** — one week of real links through steps 1–4 | notes cite their item dir; BBB filing is offered every time | if no note cites an item dir after a week, the loop is theatre; cut it back to capture only |
+
+**Phase 0 result (2026-11-29).** Three reviewed items, ingested through `POST /mcp` and read back:
+
+| item | in the dir | in Pliny | numbers the note took from the item / surviving |
+|---|---|---|---|
+| web `declarative-dragging` | `paper.txt`, 84,076 chars, 63 table rows | the landing page, 5,320 chars (5,633 on re-extract today) | 13 / 1 (the year "2026") |
+| video `nv5_PH2uPVI` | `transcript.txt`, 10,432 chars | metadata only, 82 chars | 6 / 0 |
+| X `jev` | the tweet, 182 chars; the article unreadable | the tweet, 232 chars | 0 grounded in the item; the note's 40 numbers come from independent evidence, as its title says |
+
+The caption endpoint answered 200 with zero bytes on six URL variants, and the entry used to show an
+empty `Transcript:` heading; it now says `[No transcript available]`. **Conclusion: the evidence stays
+in `/data/extract`; Pliny holds the receipt.**
 
 **Phase 1 is the only code.** Everything else is a document and a habit.
 
