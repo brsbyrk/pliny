@@ -72,6 +72,16 @@ Proven by a green gate and by tests that have been seen to fail:
   `POST /mcp` answers HTTP 200 `Could not extract` with no panic, and a real
   ingest through the deployed release binary on a scratch store stored
   `example.com`, found it by search and recorded `author = agent:mcp`.
+- **A Telegram poll failure says what the API said, and a command never becomes a
+  note.** The poll logged `Telegram API returned ok=false` and dropped
+  `error_code`/`description`, so the failures logged since 2026-11-26 were
+  undiagnosable; `/status` had been stored as a note once. Both calls now format
+  the code and the reason, the Bot API origin is a field (`API_BASE`) so the
+  failure path is testable, and `is_bot_command` ignores Telegram's own command
+  syntax while leaving `/r/rust` as content. Guards, both seen red:
+  `a_failed_poll_names_the_api_reason` (mutation dropped code and reason) and
+  `a_bot_command_is_not_stored_as_a_note` (guard disabled → the command became an
+  entry).
 - **No test asserts nothing.** Two placeholders in the extractor suites
   (`github_extractor::extract_readme_from_main`,
   `reddit_extractor::extract_post_with_comments`) registered an httpmock server
@@ -98,21 +108,17 @@ Not proven: see `Unverified` in `out/REPORT-2026-10-31.md`.
 
 ## Next, numbered
 
-1. **The Telegram poll error drops the reason.** `Telegram API returned ok=false`
-   carries neither `error_code` nor `description`, so the failures logged since
-   2026-11-26 cannot be diagnosed. Also `/status` was stored as a note: bot
-   commands must be ignored, not saved.
-2. **Adopt `POST /mcp` in the Hermes client config**, replacing the ssh stdio
+1. **Adopt `POST /mcp` in the Hermes client config**, replacing the ssh stdio
    bridge now that the live endpoint is verified.
-3. **Agent workflow Phase 0** — ingest 3 existing items and compare each entry's
+2. **Agent workflow Phase 0** — ingest 3 existing items and compare each entry's
    text against the item dir. (Was 4.)
-4. **A similarity floor for the vector leg.** Measured harmful on the only data
+3. **A similarity floor for the vector leg.** Measured harmful on the only data
    we have: gibberish scored +0.1408 against a real query's +0.0889. —
    recommendation: **skip**; `keyword_matches` gives the honesty a floor would
    pretend to give. Revisit with a labelled corpus.
-5. **`rated/` feedback loop** — nothing consumes a rating today. —
+4. **`rated/` feedback loop** — nothing consumes a rating today. —
    recommendation: **skip**, the same write-only shape as the removed graph.
-6. **A ratatui CLI mirroring the dashboard.** Deferred by the owner. —
+5. **A ratatui CLI mirroring the dashboard.** Deferred by the owner. —
    recommendation: **skip until asked**; the CLI verbs cover the surface and a
    TUI is a second UI to keep honest.
 
