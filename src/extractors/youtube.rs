@@ -166,7 +166,7 @@ async fn fetch_transcript(client: &reqwest::Client, video_id: &str) -> Option<St
     }
     let xml = captions.text().await.ok()?;
 
-    parse_timedtext(&xml).ok()
+    transcript_from_xml(&xml)
 }
 
 /// Extract the first English caption track URL from ytInitialPlayerResponse.
@@ -179,12 +179,12 @@ fn extract_caption_url(html: &str) -> Option<String> {
     let start = html.find(marker)? + marker.len();
     let slice = &html[start..];
 
-    // Find the closing marker
-    let end = slice.find(";</script>").or_else(|| slice.find("};var "))?;
-    let json_str = &slice[..end];
-
-    // Parse the full JSON structure
-    let player_response: serde_json::Value = serde_json::from_str(json_str).ok()?;
+    // The blob is followed by more JavaScript inside the same <script>. Cutting
+    // at ";</script>" swallowed that JS and cutting at "};var " dropped the
+    // closing brace, so both markers failed on some page variants. Parse the
+    // FIRST JSON value and ignore whatever trails it.
+    let mut values = serde_json::Deserializer::from_str(slice).into_iter::<serde_json::Value>();
+    let player_response = values.next()?.ok()?;
 
     // Navigate: captions → playerCaptionsTracklistRenderer → captionTracks
     let tracks = player_response
@@ -222,6 +222,18 @@ fn parse_timedtext(xml: &str) -> Result<String> {
     }
 
     Ok(lines.join(" "))
+}
+
+/// Caption XML to transcript text, or `None` when the body carries no cues.
+///
+/// An empty body is NOT a transcript. YouTube answers 200 with zero bytes when
+/// it withholds captions, and storing that produced an entry whose text read
+/// `Transcript:` followed by nothing — the record claimed a transcript section
+/// for a video whose transcript Pliny never had.
+fn transcript_from_xml(xml: &str) -> Option<String> {
+    parse_timedtext(xml)
+        .ok()
+        .filter(|text| !text.trim().is_empty())
 }
 
 /// Replace the XML entities YouTube emits inside caption text with the characters they stand for.
@@ -305,5 +317,37 @@ mod tests {
     #[test]
     fn parse_timedtext_empty() {
         assert_eq!(parse_timedtext("").unwrap(), "");
+    }
+
+    #[test]
+    fn an_empty_caption_body_is_not_a_transcript() {
+        // Measured 2026-11-29: timedtext answered 200 with zero bytes for every
+        // URL variant tried, and the entry still showed a "Transcript:" heading.
+        assert_eq!(transcript_from_xml(""), None);
+        assert_eq!(transcript_from_xml("  \n\t"), None);
+        assert_eq!(
+            transcript_from_xml(r#"<text start="0">a cue</text>"#).as_deref(),
+            Some("a cue")
+        );
+    }
+
+    #[test]
+    fn a_player_response_with_trailing_script_still_parses() {
+        // The real page carries JavaScript after the blob inside the same
+        // <script>; cutting at ";</script>" swallowed it and the parse failed.
+        let html = r#"<script>var ytInitialPlayerResponse = {"captions":{"playerCaptionsTracklistRenderer":{"captionTracks":[{"languageCode":"en","baseUrl":"https://example.com/c"}]}}};var other = 1;</script>"#;
+        assert_eq!(
+            extract_caption_url(html).as_deref(),
+            Some("https://example.com/c")
+        );
+    }
+
+    #[test]
+    fn a_marker_like_string_inside_the_json_does_not_cut_it() {
+        let html = r#"var ytInitialPlayerResponse = {"a":"};var ","captions":{"playerCaptionsTracklistRenderer":{"captionTracks":[{"languageCode":"en-US","baseUrl":"https://example.com/d"}]}}};</script>"#;
+        assert_eq!(
+            extract_caption_url(html).as_deref(),
+            Some("https://example.com/d")
+        );
     }
 }
