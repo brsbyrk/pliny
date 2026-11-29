@@ -23,6 +23,7 @@ CREATE TABLE IF NOT EXISTS entries (
     tags         TEXT NOT NULL DEFAULT '[]',
     starred      INTEGER NOT NULL DEFAULT 0,
     author       TEXT NOT NULL DEFAULT 'human',
+    content_hash TEXT,
     created_at   TEXT DEFAULT (datetime('now')),
     modified_at  TEXT DEFAULT (datetime('now'))
 );
@@ -101,6 +102,13 @@ fn run_migrations(conn: &Connection) -> Result<()> {
             "ALTER TABLE entries ADD COLUMN author TEXT NOT NULL DEFAULT 'human'",
             [],
         )?;
+    }
+    // `content_hash` records the text AS CAPTURED. NULL on rows written before
+    // it existed; a revalidation falls back to hashing the stored content then.
+    // It is deliberately NOT updated by an edit: a divergence between this
+    // column and the content is how an edited entry is recognised.
+    if !cols.iter().any(|c| c == "content_hash") {
+        conn.execute("ALTER TABLE entries ADD COLUMN content_hash TEXT", [])?;
     }
     // The typed-connection graph and the `derived_from` / `confidence` fields
     // are gone: nothing read them. The editable graph survives in git at the

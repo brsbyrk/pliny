@@ -116,13 +116,14 @@ impl Store {
             return Ok(false);
         }
         conn.execute(
-            "INSERT INTO entries (id, source_url, title, content, source_type, tags, created_at, modified_at, author)
-             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?7, ?8)",
+            "INSERT INTO entries (id, source_url, title, content, source_type, tags, created_at, modified_at, author, content_hash)
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?7, ?8, ?9)",
             rusqlite::params![
                 entry.id.to_string(), entry.source_url, entry.title, entry.content,
                 entry.source_type.as_str(), serde_json::to_string(&entry.tags)?,
                 entry.created_at.to_rfc3339(),
                 entry.author.as_str(),
+                content_hash(&entry.content),
             ],
         )?;
         Ok(true)
@@ -135,6 +136,28 @@ impl Store {
             .map_err(Into::into)
     }
 
+    /// Entries eligible for a revalidation check, newest first.
+    ///
+    /// Returns `(id, source_url, content, content_hash)`; the stored content is
+    /// the baseline when the row predates `content_hash`. Rows without a URL are
+    /// skipped — a note has no source to re-fetch.
+    pub fn revalidation_candidates(
+        &self,
+        kind: Option<&str>,
+        limit: usize,
+    ) -> Result<Vec<RevalidationRow>> {
+        let conn = self.conn();
+        let mut stmt = conn.prepare(
+            "SELECT id, source_url, content, content_hash FROM entries
+             WHERE source_url <> '' AND (?1 IS NULL OR source_type = ?1)
+             ORDER BY created_at DESC LIMIT ?2",
+        )?;
+        let rows = stmt.query_map(rusqlite::params![kind, limit as i64], |r| {
+            Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?))
+        })?;
+        Ok(rows.filter_map(|r| r.ok()).collect())
+    }
+
     /// Delete an entry by ID. Returns true if it existed.
     pub fn delete(&self, id: &str) -> Result<bool> {
         let conn = self.conn();
@@ -143,6 +166,9 @@ impl Store {
     }
 
     /// Update an entry's title and content. Returns true if it existed.
+    ///
+    /// `content_hash` is deliberately NOT touched: it records what the SOURCE
+    /// yielded at capture, so an edit leaves the two diverged and detectable.
     pub fn update(&self, id: &str, title: &str, content: &str) -> Result<bool> {
         let conn = self.conn();
         let changes = conn.execute(
@@ -748,6 +774,22 @@ pub fn store_entry(
     }
 }
 
+/// One row for a revalidation: id, source URL, stored text, capture hash.
+pub type RevalidationRow = (String, String, String, Option<String>);
+
+/// Fingerprint of an entry's text, insensitive to whitespace.
+///
+/// Whitespace is normalized because extraction spacing varies between runs: a
+/// change in words is a change, a change in line breaks is not. SHA-256 because
+/// the value is stored for years and must not depend on the Rust version's
+/// hasher (std's `DefaultHasher` is explicitly unstable across releases).
+pub fn content_hash(content: &str) -> String {
+    use sha2::{Digest, Sha256};
+    let normalized = content.split_whitespace().collect::<Vec<_>>().join(" ");
+    let digest = Sha256::digest(normalized.as_bytes());
+    digest.iter().map(|b| format!("{b:02x}")).collect()
+}
+
 #[cfg(test)]
 mod tests {
 
@@ -835,6 +877,78 @@ mod tests {
             !cols.iter().any(|c| c == "loved"),
             "the loved column is dropped"
         );
+    }
+
+    /// A capture records the fingerprint of the text it stored; the value is
+    /// SHA-256 in hex, so it survives this binary's replacement.
+    #[test]
+    fn a_captured_entry_records_the_hash_of_its_text() {
+        let store = Store::open_in_memory().unwrap();
+        store.insert(&entry("h1")).unwrap();
+        let (_, _, content, hash) = store
+            .revalidation_candidates(None, 1)
+            .unwrap()
+            .into_iter()
+            .next()
+            .expect("the inserted entry is a candidate");
+        let expected = content_hash(&content);
+        assert_eq!(hash.as_deref(), Some(expected.as_str()));
+        assert_eq!(expected.len(), 64, "sha-256, hex encoded");
+    }
+
+    #[test]
+    fn content_hash_ignores_whitespace_but_not_words() {
+        assert_eq!(content_hash("a  b\nc"), content_hash("a b c"));
+        assert_ne!(content_hash("a b c"), content_hash("a b d"));
+    }
+
+    /// A row written before `content_hash` existed has no baseline of its own;
+    /// the migration adds the column, and the value stays NULL rather than being
+    /// backfilled with today's hash, which would be a lie about the capture.
+    #[test]
+    fn migration_adds_content_hash_without_backfilling_it() {
+        let store = Store::open_in_memory().unwrap();
+        store.insert(&entry("m1")).unwrap();
+        let conn = store.conn();
+        conn.execute("ALTER TABLE entries DROP COLUMN content_hash", [])
+            .unwrap();
+        crate::store::schema::apply(&conn).unwrap();
+
+        let cols: Vec<String> = conn
+            .prepare("PRAGMA table_info(entries)")
+            .unwrap()
+            .query_map([], |r| r.get(1))
+            .unwrap()
+            .filter_map(|r| r.ok())
+            .collect();
+        assert!(
+            cols.iter().any(|c| c == "content_hash"),
+            "the migration adds the column"
+        );
+        let hash: Option<String> = conn
+            .query_row(
+                "SELECT content_hash FROM entries WHERE id = 'm1'",
+                [],
+                |r| r.get(0),
+            )
+            .unwrap();
+        assert_eq!(hash, None, "the old row is not given a fabricated hash");
+    }
+
+    /// Editing an entry must not rewrite its capture hash: the divergence is what
+    /// tells a revalidation that the text is no longer the source's text.
+    #[test]
+    fn an_edit_does_not_rewrite_the_capture_hash() {
+        let store = Store::open_in_memory().unwrap();
+        store.insert(&entry("e1")).unwrap();
+        let before = store.revalidation_candidates(None, 1).unwrap()[0].3.clone();
+        store.update("e1", "a new title", "edited content").unwrap();
+        let after = store.revalidation_candidates(None, 1).unwrap()[0].3.clone();
+        assert_eq!(
+            before, after,
+            "the capture hash is a receipt of the capture, not of the edit"
+        );
+        assert!(before.is_some(), "the insert wrote a hash");
     }
 
     /// The vector search must rank by cosine similarity. Embeddings are

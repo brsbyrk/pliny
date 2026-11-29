@@ -18,6 +18,7 @@ pub mod feed;
 pub mod import;
 pub mod mcp;
 pub mod message_source;
+pub mod revalidate;
 pub mod search;
 pub mod server;
 pub mod setup;

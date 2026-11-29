@@ -91,6 +91,15 @@ enum Command {
     Setup,
     /// Rebuild embeddings for every entry (after a schema or model change)
     Reindex,
+    /// Re-check captured URLs against their sources: same, changed or gone
+    Revalidate {
+        /// Only one source type (web, x, reddit, youtube, github)
+        #[arg(long)]
+        kind: Option<String>,
+        /// How many entries to check, newest first
+        #[arg(long, default_value_t = 20)]
+        limit: usize,
+    },
     /// Configure the sync account (email + server URL)
     Account {
         /// Email address for the sync account
@@ -261,6 +270,10 @@ async fn main() -> anyhow::Result<()> {
         Command::Restore { password } => {
             let config = pliny::config::Config::from_env();
             commands::restore(&config, &password).await?;
+        }
+        Command::Revalidate { kind, limit } => {
+            let config = pliny::config::Config::from_env();
+            commands::revalidate(&config, kind.as_deref(), limit).await?;
         }
     }
 

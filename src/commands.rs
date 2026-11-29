@@ -618,3 +618,65 @@ pub fn on_this_day(config: &pliny::config::Config) -> Result<()> {
     }
     Ok(())
 }
+
+/// Re-check captured URLs against their sources: same, changed, gone or failed.
+///
+/// Read-only. A receipt records the capture, so a changed source is reported and
+/// the entry is never rewritten — that is a separate, deliberate act.
+pub async fn revalidate(
+    config: &pliny::config::Config,
+    kind: Option<&str>,
+    limit: usize,
+) -> Result<()> {
+    const TYPES: [&str; 5] = ["web", "x", "reddit", "youtube", "github"];
+    if let Some(kind) = kind {
+        if !TYPES.contains(&kind) {
+            anyhow::bail!("unknown --kind {kind}; one of {}", TYPES.join(", "));
+        }
+    }
+
+    let db_path = pliny::config::db_path(&config.data_dir);
+    let store = std::sync::Arc::new(pliny::store::Store::open(&db_path)?);
+    let checked = pliny::revalidate::run(store, kind, limit).await?;
+
+    if checked.is_empty() {
+        println!("Nothing to revalidate.");
+        return Ok(());
+    }
+
+    println!(
+        "{:<44} {:<8} {:>7} {:>7}  url",
+        "id", "verdict", "chars", "now"
+    );
+    let mut same = 0;
+    let mut changed = 0;
+    let mut gone = 0;
+    let mut edited = 0;
+    let mut failed = 0;
+    for c in &checked {
+        let now = c
+            .fresh_chars
+            .map_or_else(|| "-".to_string(), |n| n.to_string());
+        println!(
+            "{:<44} {:<8} {:>7} {:>7}  {}",
+            c.id,
+            c.verdict.as_str(),
+            c.stored_chars,
+            now,
+            c.url
+        );
+        match c.verdict {
+            pliny::revalidate::Verdict::Same => same += 1,
+            pliny::revalidate::Verdict::Changed => changed += 1,
+            pliny::revalidate::Verdict::Gone => gone += 1,
+            pliny::revalidate::Verdict::Edited => edited += 1,
+            pliny::revalidate::Verdict::Failed => failed += 1,
+        }
+    }
+    println!(
+        "\n{same} same, {changed} changed, {gone} gone, {edited} edited, {failed} failed of {}",
+        checked.len()
+    );
+    println!("Nothing was written: a receipt records the capture, not the latest fetch.");
+    Ok(())
+}
