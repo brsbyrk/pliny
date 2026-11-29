@@ -90,6 +90,14 @@ Proven by a green gate and by tests that have been seen to fail:
   pair for `differs`. Measured on 20 entries: 8 same, 7 differ (3 caused by our
   own extractor fix, 4 by README churn), 2 gone, 3 failed (Reddit refused 3 of 4
   fetches from the box). Read-only, and CLI-only by declaration in `SPEC.md`.
+- **The template is adopted.** Two items, two analysts that never saw the hand notes:
+  the paper run reproduced the hand note's bottom line and every one of its six
+  limits, and added four it had missed (the benchmark's shape and threshold, the
+  study's AI-assistance confound, prior art, the missing docs). The X run stopped
+  at "nothing changes today" where the hand note had reviewed the subject — a
+  rule clash with the `link-review` skill, not a summary. Three amendments
+  followed: STEP 0, SOURCE extended to media, "the item dir is a capture, not a
+  mirror". Outputs in `out/phase2-2026-11-29/`.
 - **The Hermes client speaks MCP to `POST /mcp`.** `mcp_servers.pliny` is a URL
   entry with `enabled: true`; `command` and `args` were unset, so the ssh stdio
   bridge is out of the config. `hermes mcp test pliny` connected in 646 ms and
@@ -135,22 +143,24 @@ Not proven: see `Unverified` in `out/REPORT-2026-11-28.md`.
 
 ## Next, numbered
 
-1. **YouTube captions — task noted, not dropped.** `docs/youtube-captions.md`
+1. **Phase 3 — the loop in use** for one week. The clock starts on the next real
+   link: capture, evidence, the amended template, file with the item dir cited.
+   It runs in the background of everything else; the gate is that no note is
+   written without its `brs@192.168.1.106:/data/extract/<item>/` line.
+2. **YouTube captions — task noted, not dropped.** `docs/youtube-captions.md`
    carries the measurements (`timedtext` answered 200 with zero bytes on six
    variants; `get_transcript` answered 400 without a visitor/PO context), the
    four options and their trades, and a falsifier: one transcript segment for
    three videos, one of them auto-generated. The recommendation inside is to try
    the innertube path first; the owner asked for the task, not for the promise to
    be dropped.
-2. **Phase 2 — the template adopted** on two items already analysed by hand.
-3. **Phase 3 — the loop in use** for one week.
-4. **A similarity floor for the vector leg.** Measured harmful on the only data
+3. **A similarity floor for the vector leg.** Measured harmful on the only data
    we have: gibberish scored +0.1408 against a real query's +0.0889. —
    recommendation: **skip**; `keyword_matches` gives the honesty a floor would
    pretend to give. Revisit with a labelled corpus.
-5. **`rated/` feedback loop** — nothing consumes a rating today. —
+4. **`rated/` feedback loop** — nothing consumes a rating today. —
    recommendation: **skip**, the same write-only shape as the removed graph.
-6. **A ratatui CLI mirroring the dashboard.** Deferred by the owner. —
+5. **A ratatui CLI mirroring the dashboard.** Deferred by the owner. —
    recommendation: **skip until asked**; the CLI verbs cover the surface and a
    TUI is a second UI to keep honest.
 

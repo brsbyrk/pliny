@@ -69,8 +69,21 @@ INPUTS
                          media = PDF, video, frames, filmstrip)
 - adjacent notes: [PATHS or "none"]   (the owner's prior notes on related items)
 
+STEP 0 — WHICH REVIEW IS THIS
+  Readable text in the dir  → the review is of the ITEM: proceed below.
+  A POINTER (body unreadable: an X Article, a login wall, a removed page) → say so in the bottom
+  line, then either
+    (a) review the SUBJECT from named public sources — the default, because the link was saved for
+        the subject — giving each source and the date it was read; or
+    (b) stop at a limit report when no public source carries the mechanism.
+  Never mix the two: a subject review must not imply the item was read, and a limit report must not
+  borrow the subject's authority.
+  The item dir is a CAPTURE, not a mirror: when its text disagrees with the live source (a draft
+  with placeholder metadata, an older README), report both and say which is which.
+
 EVIDENCE LABELS — every factual sentence carries exactly one:
-  SOURCE      stated in the item's own text; give a locator (section / table / page / timestamp)
+  SOURCE      stated in the item's own text or shown in its own media (screenshot, cover image);
+              give a locator (section / table / page / timestamp / file)
   MEASURED    I ran something; include the command and what it printed
   INFERRED    my reasoning from SOURCE or MEASURED; name what it rests on
   UNVERIFIED  could not check; say why
@@ -115,7 +128,7 @@ Each phase has a falsifier. A phase that cannot be falsified is a wish.
 |---|---|---|---|
 | 0 | **Ingest fidelity** — ingest 3 existing items and compare the entry's text against the item dir — **DONE 2026-11-29** | you can name, for each, whether the numbers you quoted survive in Pliny | if the extracted text drops tables and transcripts, the evidence stays in `/data/extract` and Pliny stores a pointer — record which |
 | 1 | **Receipt expiry** — `content_hash` at capture + a `revalidate` verb that re-fetches, re-extracts, compares — **DONE 2026-11-29, claim falsified** | 20 items re-checked, each flagged same / changed / gone | if more than a small fraction of flags are spurious (dynamic pages, paywalls, A/B), delete the verb |
-| 2 | **Template adopted** — this file + the prompt, run on 2 items already analysed by hand | the output reproduces the known-good note's bottom line and its omissions section | if the template produces prose that cannot be told from a summary, the labels are not doing work — rewrite the prompt, not the notes |
+| 2 | **Template adopted** — this file + the prompt, run on 2 items already analysed by hand — **DONE 2026-11-29, adopted with three amendments** | the output reproduces the known-good note's bottom line and its omissions section | if the template produces prose that cannot be told from a summary, the labels are not doing work — rewrite the prompt, not the notes |
 | 3 | **Loop in use** — one week of real links through steps 1–4 | notes cite their item dir; BBB filing is offered every time | if no note cites an item dir after a week, the loop is theatre; cut it back to capture only |
 
 **Phase 0 result (2026-11-29).** Three reviewed items, ingested through `POST /mcp` and read back:
@@ -137,6 +150,35 @@ replaced by the honest text), and 4 of the 7 are README churn (a badge/stats blo
 addition). The label is now **`differs`**, and the verb prints the first differing line pair so the
 reader judges what moved. Reddit could not be checked at all — 3 of 4 `.json` fetches failed from
 this box. `same` and `gone` held for 12 of 20. The verb writes nothing.
+
+**Phase 2 result (2026-11-29).** Two items, two independent analysts that never saw the hand notes;
+each dir's prior `note.md` was listed but never opened (both transcripts checked). Outputs:
+`out/phase2-2026-11-29/`.
+
+| item | the hand note's bottom line | reproduced? |
+|---|---|---|
+| paper | a real contribution with a real ceiling: state enumeration is the hard part, and the abstraction moves the cost there without solving it | **yes** — same core, and all six failure modes named |
+| X pointer | a subject review of Jev from the benchmark, the survey and two audits, with the article's unreadability stated as a limit | **no** — the template stops at "nothing changes today" |
+
+The paper run reproduced every omission the hand note had (repositional drag only, coincident
+targets throw, no multi-touch, the enumeration cliff, quadratic reorder, SVG only) **and four it had
+missed**: the "0–40 % vs 80 %" headline rests on one task, one model, one-shot answers, five trials
+and author scoring — and at score ≥3 plain React also reaches 4/5; the 13 participants were
+single-exposure, authors present, free to use any AI assistance (amount unreported); Apparatus (2015)
+and g9 (2016) already used speculative rendering to drive drags; the README says no documentation
+exists.
+
+The X run is not a template failure but a **rule clash**: the hand note was written under the
+`link-review` skill, which says to review the subject from named public sources; this template said
+stop. Neither output reads as a summary, so the falsifier did not fire.
+
+What the run also found: `paper.txt` in the item dir is an **earlier draft** (venue `Conference
+'XX`, DOI `XXXXXXX`) while the live PDF carries `10.1145/3830398.3830556`; the repo is at 864 stars
+now against 489 at read; npm serves `dragology@0.2.0` with no documentation.
+
+Three amendments to the prompt, made rather than deferred: **STEP 0** (item review vs subject review
+vs limit report), **SOURCE** extended to the item's own media, and "the item dir is a capture, not a
+mirror".
 
 **Phase 1 is the only code.** Everything else is a document and a habit.
 
