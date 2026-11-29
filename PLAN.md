@@ -81,7 +81,10 @@ Proven by a green gate and by tests that have been seen to fail:
   syntax while leaving `/r/rust` as content. Guards, both seen red:
   `a_failed_poll_names_the_api_reason` (mutation dropped code and reason) and
   `a_bot_command_is_not_stored_as_a_note` (guard disabled → the command became an
-  entry).
+  entry). Deployed 2026-11-29 (`f6c26da`): a competing `getUpdates` — run
+  deliberately to exercise the path — produced the first legible failure in this
+  log: `Telegram getUpdates failed: error_code 409, Conflict: terminated by other
+  getUpdates request`. The bot recovered on the next poll (0 errors after).
 - **No test asserts nothing.** Two placeholders in the extractor suites
   (`github_extractor::extract_readme_from_main`,
   `reddit_extractor::extract_post_with_comments`) registered an httpmock server
