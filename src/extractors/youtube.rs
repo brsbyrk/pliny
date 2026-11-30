@@ -204,9 +204,14 @@ async fn fetch_transcript(client: &reqwest::Client, video_id: &str) -> Option<St
 ///
 /// The visitor id is the field a bare player request lacks: without it the same
 /// POST answers `LOGIN_REQUIRED` for every video (measured 2026-11-30).
+///
+/// Whitespace around the colon is optional: the page writes
+/// `"INNERTUBE_API_KEY":"…"` with no space, while the pretty-printed variants
+/// carry one. A pattern that assumes either shape silently finds nothing, which
+/// reads downstream as "this video has no captions".
 fn innertube_context(html: &str) -> Option<(String, Option<String>)> {
-    let key = first_capture(html, r#""INNERTUBE_API_KEY": "([^"]+)""#)?;
-    let visitor = first_capture(html, r#""VISITOR_DATA":"([^"]+)""#);
+    let key = first_capture(html, r#""INNERTUBE_API_KEY"\s*:\s*"([^"]+)""#)?;
+    let visitor = first_capture(html, r#""VISITOR_DATA"\s*:\s*"([^"]+)""#);
     Some((key, visitor))
 }
 
@@ -228,8 +233,14 @@ async fn innertube_transcript(
     video_id: &str,
     html: &str,
 ) -> Option<String> {
-    let (key, visitor) = innertube_context(html)?;
-    let visitor = visitor?;
+    let Some((key, visitor)) = innertube_context(html) else {
+        tracing::debug!(video_id, "innertube: the page carries no API key");
+        return None;
+    };
+    let Some(visitor) = visitor else {
+        tracing::debug!(video_id, "innertube: the page carries no visitor id");
+        return None;
+    };
     let body = serde_json::json!({
         "context": { "client": {
             "clientName": PLAYER_CLIENT,
@@ -262,15 +273,35 @@ async fn innertube_transcript(
         .await
         .ok()?;
     if !response.status().is_success() {
+        tracing::debug!(video_id, status = %response.status(), "innertube: player request refused");
         return None;
     }
     let player: serde_json::Value = response.json().await.ok()?;
-    let tracks = player
-        .get("captions")?
-        .get("playerCaptionsTracklistRenderer")?
-        .get("captionTracks")?
-        .as_array()?;
-    let track_url = select_caption_track(tracks)?;
+    let Some(tracks) = player
+        .get("captions")
+        .and_then(|c| c.get("playerCaptionsTracklistRenderer"))
+        .and_then(|r| r.get("captionTracks"))
+        .and_then(|t| t.as_array())
+    else {
+        tracing::debug!(
+            video_id,
+            playability = player
+                .get("playabilityStatus")
+                .and_then(|p| p.get("status"))
+                .and_then(|s| s.as_str())
+                .unwrap_or("?"),
+            "innertube: the player response carries no caption tracks"
+        );
+        return None;
+    };
+    let Some(track_url) = select_caption_track(tracks) else {
+        tracing::debug!(
+            video_id,
+            tracks = tracks.len(),
+            "innertube: no English track"
+        );
+        return None;
+    };
 
     let captions = client
         .get(format!("{track_url}&fmt=json3"))
@@ -283,10 +314,19 @@ async fn innertube_transcript(
         .await
         .ok()?;
     if !captions.status().is_success() {
+        tracing::debug!(video_id, status = %captions.status(), "innertube: caption fetch refused");
         return None;
     }
     let body = captions.text().await.ok()?;
-    parse_json3(&body)
+    let text = parse_json3(&body);
+    if text.is_none() {
+        tracing::debug!(
+            video_id,
+            bytes = body.len(),
+            "innertube: the caption body had no cues"
+        );
+    }
+    text
 }
 
 /// Pick the track to store: English only, hand-written before auto-generated.
@@ -521,10 +561,19 @@ mod tests {
 
     #[test]
     fn the_page_yields_the_innertube_key_and_visitor() {
-        let html = r#"<script>{"INNERTUBE_API_KEY": "KEY123", "VISITOR_DATA":"VISITOR456", "x":1}</script>"#;
-        let (key, visitor) = innertube_context(html).expect("context");
+        // The live page writes the pair with NO space after the colon; the first
+        // version of this pattern required one and found nothing on every real
+        // page, which the unit fixture had been written to match.
+        let compact =
+            r#"<script>{"INNERTUBE_API_KEY":"KEY123","VISITOR_DATA":"VISITOR456","x":1}</script>"#;
+        let (key, visitor) = innertube_context(compact).expect("context");
         assert_eq!(key, "KEY123");
         assert_eq!(visitor.as_deref(), Some("VISITOR456"));
+        // A spaced variant must also parse.
+        let spaced = r#"{"INNERTUBE_API_KEY": "KEY789", "VISITOR_DATA": "V2"}"#;
+        let (key, visitor) = innertube_context(spaced).expect("spaced context");
+        assert_eq!(key, "KEY789");
+        assert_eq!(visitor.as_deref(), Some("V2"));
         // A page without the key is not a page we can ask.
         assert!(innertube_context("<html>no player here</html>").is_none());
     }
