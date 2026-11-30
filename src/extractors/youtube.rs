@@ -1,10 +1,19 @@
-//! YouTube extractor — oembed metadata + timedtext captions.
+//! YouTube extractor — oembed metadata + a real transcript.
 //!
 //! ## Strategy (no external dependencies)
 //!
-//! 1. **Primary (`extract`)**: YouTube oembed API for title, author, description.
-//!    Also tries to fetch auto-generated captions via timedtext API.
-//! 2. **Enrichment (`enrich`)**: No-op — primary already does everything.
+//! 1. **Metadata**: the oembed API for title, author, description.
+//! 2. **Transcript**: a player request from a caption-capable client
+//!    (`PLAYER_CLIENT`), then the caption track's `json3` body.
+//!
+//! The obvious paths do not work from a server and this file exists because of
+//! that. Measured 2026-11-30: the caption URLs inside the watch page's own player
+//! response answer **200 with zero bytes**, and `youtubei/v1/get_transcript`
+//! answers **400 FAILED_PRECONDITION** even with the page's API key, client
+//! version, visitor id and transcript params. A player request from the
+//! `PLAYER_CLIENT` client — which carries the visitor id — returns caption URLs
+//! that answer with real cues. No proof-of-origin token and no JavaScript
+//! runtime are involved.
 
 use anyhow::Result;
 use async_trait::async_trait;
@@ -86,6 +95,21 @@ impl Extractor for YouTubeExtractor {
 /// Browser-like `User-Agent`; the watch page and caption tracks are served to this.
 const USER_AGENT: &str = "Mozilla/5.0 (compatible; Pliny/0.1; +https://github.com/brsbyrk/pliny)";
 
+// ── The caption-capable player client ───────────────────────────
+//
+// These are wire facts about one client of YouTube's player API: the name, the
+// version and the device it claims to be. They are data, not logic — when the
+// client is retired the constants change and nothing else does.
+
+/// Client name sent in the player context.
+const PLAYER_CLIENT: &str = "VISIONOS";
+/// Client version that client currently reports.
+const PLAYER_CLIENT_VERSION: &str = "1.02";
+/// Numeric id of that client, sent as `X-YouTube-Client-Name`.
+const PLAYER_CLIENT_ID: &str = "101";
+/// User agent that client reports; the player request must match it.
+const PLAYER_UA: &str = "Mozilla/5.0 (Macintosh; Intel Mac OS X 15_7_3) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/26.0 Safari/605.1.15";
+
 // ── Video ID extraction ────────────────────────────────────────
 
 /// Pull the 11-character video id out of a watch, `youtu.be` or `/shorts/` URL. `None` when the URL names no video.
@@ -149,6 +173,12 @@ async fn fetch_transcript(client: &reqwest::Client, video_id: &str) -> Option<St
     }
     let html = page.text().await.ok()?;
 
+    // The caption-capable client first: the page's own caption URLs are served
+    // empty to this host (measured 2026-11-30, six URL variants).
+    if let Some(text) = innertube_transcript(client, video_id, &html).await {
+        return Some(text);
+    }
+
     // Extract the caption track URL from player_response JSON
     // YouTube embeds this in ytInitialPlayerResponse
     let caption_url = extract_caption_url(&html)?;
@@ -167,6 +197,142 @@ async fn fetch_transcript(client: &reqwest::Client, video_id: &str) -> Option<St
     let xml = captions.text().await.ok()?;
 
     transcript_from_xml(&xml)
+}
+
+/// The page's innertube credentials: the API key it publishes and the visitor id
+/// it mints. `None` when the page carries no key.
+///
+/// The visitor id is the field a bare player request lacks: without it the same
+/// POST answers `LOGIN_REQUIRED` for every video (measured 2026-11-30).
+fn innertube_context(html: &str) -> Option<(String, Option<String>)> {
+    let key = first_capture(html, r#""INNERTUBE_API_KEY": "([^"]+)""#)?;
+    let visitor = first_capture(html, r#""VISITOR_DATA":"([^"]+)""#);
+    Some((key, visitor))
+}
+
+/// The first capture group of `pattern` in `text`, or `None`.
+fn first_capture(text: &str, pattern: &str) -> Option<String> {
+    let re = regex::Regex::new(pattern).ok()?;
+    re.captures(text)
+        .and_then(|c| c.get(1))
+        .map(|m| m.as_str().to_string())
+}
+
+/// Ask the caption-capable client for the player response, then fetch the
+/// selected caption track as `json3` and flatten it.
+///
+/// `None` on any failure, so the caller can fall back to whatever the page
+/// offered and then to "no transcript".
+async fn innertube_transcript(
+    client: &reqwest::Client,
+    video_id: &str,
+    html: &str,
+) -> Option<String> {
+    let (key, visitor) = innertube_context(html)?;
+    let visitor = visitor?;
+    let body = serde_json::json!({
+        "context": { "client": {
+            "clientName": PLAYER_CLIENT,
+            "clientVersion": PLAYER_CLIENT_VERSION,
+            "deviceMake": "Apple",
+            "deviceModel": "RealityDevice17,1",
+            "userAgent": PLAYER_UA,
+            "osName": "visionOS",
+            "osVersion": "26.5.23O471",
+            "hl": "en",
+            "gl": "US",
+            "visitorData": visitor,
+        }},
+        "videoId": video_id,
+        "contentCheckOk": true,
+        "racyCheckOk": true,
+    });
+    let response = client
+        .post(format!(
+            "https://www.youtube.com/youtubei/v1/player?key={key}&prettyPrint=false"
+        ))
+        .header("User-Agent", PLAYER_UA)
+        .header("Content-Type", "application/json")
+        .header("X-YouTube-Client-Name", PLAYER_CLIENT_ID)
+        .header("X-YouTube-Client-Version", PLAYER_CLIENT_VERSION)
+        .header("X-Goog-Visitor-Id", &visitor)
+        .header("Origin", "https://www.youtube.com")
+        .json(&body)
+        .send()
+        .await
+        .ok()?;
+    if !response.status().is_success() {
+        return None;
+    }
+    let player: serde_json::Value = response.json().await.ok()?;
+    let tracks = player
+        .get("captions")?
+        .get("playerCaptionsTracklistRenderer")?
+        .get("captionTracks")?
+        .as_array()?;
+    let track_url = select_caption_track(tracks)?;
+
+    let captions = client
+        .get(format!("{track_url}&fmt=json3"))
+        .header("User-Agent", PLAYER_UA)
+        .header(
+            "Referer",
+            format!("https://www.youtube.com/watch?v={video_id}"),
+        )
+        .send()
+        .await
+        .ok()?;
+    if !captions.status().is_success() {
+        return None;
+    }
+    let body = captions.text().await.ok()?;
+    parse_json3(&body)
+}
+
+/// Pick the track to store: English only, hand-written before auto-generated.
+///
+/// A foreign track is not a substitute. Measured 2026-11-30 on a Short with 20
+/// auto-generated tracks: the first was Bengali, and storing it would put a
+/// Bengali transcript under an English video's entry — a false record, which is
+/// worse than none.
+fn select_caption_track(tracks: &[serde_json::Value]) -> Option<String> {
+    let english = |t: &serde_json::Value| {
+        t.get("languageCode")
+            .and_then(|v| v.as_str())
+            .is_some_and(|l| l.starts_with("en"))
+    };
+    let auto_generated =
+        |t: &serde_json::Value| t.get("kind").and_then(|v| v.as_str()) == Some("asr");
+    let url = |t: &serde_json::Value| {
+        t.get("baseUrl")
+            .and_then(|v| v.as_str())
+            .map(str::to_string)
+    };
+    tracks
+        .iter()
+        .find(|t| english(t) && !auto_generated(t))
+        .and_then(url)
+        .or_else(|| tracks.iter().find(|t| english(t)).and_then(url))
+}
+
+/// The `json3` caption body as one line of text. `None` when it carries no cues.
+fn parse_json3(body: &str) -> Option<String> {
+    let value: serde_json::Value = serde_json::from_str(body).ok()?;
+    let events = value.get("events")?.as_array()?;
+    let mut out = String::new();
+    for event in events {
+        let Some(segs) = event.get("segs").and_then(|s| s.as_array()) else {
+            continue;
+        };
+        for seg in segs {
+            if let Some(text) = seg.get("utf8").and_then(|u| u.as_str()) {
+                out.push_str(text);
+            }
+        }
+        out.push(' ');
+    }
+    let text = out.split_whitespace().collect::<Vec<_>>().join(" ");
+    (!text.is_empty()).then_some(text)
 }
 
 /// Extract the first English caption track URL from ytInitialPlayerResponse.
@@ -349,5 +515,60 @@ mod tests {
             extract_caption_url(html).as_deref(),
             Some("https://example.com/d")
         );
+    }
+
+    // ── The caption-capable client ──────────────────────────────
+
+    #[test]
+    fn the_page_yields_the_innertube_key_and_visitor() {
+        let html = r#"<script>{"INNERTUBE_API_KEY": "KEY123", "VISITOR_DATA":"VISITOR456", "x":1}</script>"#;
+        let (key, visitor) = innertube_context(html).expect("context");
+        assert_eq!(key, "KEY123");
+        assert_eq!(visitor.as_deref(), Some("VISITOR456"));
+        // A page without the key is not a page we can ask.
+        assert!(innertube_context("<html>no player here</html>").is_none());
+    }
+
+    #[test]
+    fn a_hand_written_english_track_wins_over_an_auto_generated_one() {
+        let tracks = serde_json::json!([
+            {"languageCode": "en", "kind": "asr", "baseUrl": "https://example.com/asr"},
+            {"languageCode": "en", "baseUrl": "https://example.com/manual"},
+        ]);
+        assert_eq!(
+            select_caption_track(tracks.as_array().unwrap()).as_deref(),
+            Some("https://example.com/manual")
+        );
+        // With only an auto-generated track, that one is used.
+        let asr_only = serde_json::json!([
+            {"languageCode": "en", "kind": "asr", "baseUrl": "https://example.com/asr"},
+        ]);
+        assert_eq!(
+            select_caption_track(asr_only.as_array().unwrap()).as_deref(),
+            Some("https://example.com/asr")
+        );
+    }
+
+    #[test]
+    fn a_foreign_track_is_not_stored_as_english() {
+        // Measured 2026-11-30: a Short listed 20 auto-generated tracks and the
+        // first was Bengali; storing it would file a Bengali transcript under an
+        // English video.
+        let tracks = serde_json::json!([
+            {"languageCode": "bn", "kind": "asr", "baseUrl": "https://example.com/bn"},
+            {"languageCode": "de-DE", "kind": "asr", "baseUrl": "https://example.com/de"},
+        ]);
+        assert_eq!(select_caption_track(tracks.as_array().unwrap()), None);
+    }
+
+    #[test]
+    fn json3_cues_become_one_line_and_an_empty_body_is_none() {
+        let body = r#"{"events":[{"segs":[{"utf8":"And perhaps"}]},{"segs":[{"utf8":"the ultimate\ngoal "}]}]}"#;
+        assert_eq!(
+            parse_json3(body).as_deref(),
+            Some("And perhaps the ultimate goal")
+        );
+        assert_eq!(parse_json3(r#"{"events":[]}"#), None);
+        assert_eq!(parse_json3("not json"), None);
     }
 }
