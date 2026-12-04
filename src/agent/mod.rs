@@ -18,6 +18,8 @@
 //! `Outcome::Plan`, and the host approves it. That is the safety story after
 //! fine-tuning, where a model's own confidence is not trustworthy.
 
+pub mod needle;
+
 use std::sync::Arc;
 
 use avlu::{Builder, CapabilitySpec, Effect, HandlerError, Harness, Scope};
