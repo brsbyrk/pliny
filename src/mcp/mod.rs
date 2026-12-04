@@ -283,7 +283,7 @@ impl McpServer {
     // ── Tool implementations ──────────────────────────────────────
 
     /// Search the base: hybrid semantic+keyword when an embedder is loaded, keyword-only otherwise. Returns a numbered title/snippet/id list, or "No results found."
-    fn tool_search(&self, args: &Value) -> Result<String, String> {
+    pub(crate) fn tool_search(&self, args: &Value) -> Result<String, String> {
         let query = args
             .get("query")
             .and_then(|q| q.as_str())
@@ -330,7 +330,7 @@ impl McpServer {
     }
 
     /// Fetch and extract one URL and store it. Reports whether it was newly stored or already present.
-    async fn tool_ingest(&self, args: &Value) -> Result<String, String> {
+    pub(crate) async fn tool_ingest(&self, args: &Value) -> Result<String, String> {
         let url = args
             .get("url")
             .and_then(|u| u.as_str())
@@ -363,7 +363,7 @@ impl McpServer {
     }
 
     /// Store plain text as a note, titling it from the first 60 characters when none is given.
-    fn tool_note(&self, args: &Value) -> Result<String, String> {
+    pub(crate) fn tool_note(&self, args: &Value) -> Result<String, String> {
         let text = args
             .get("text")
             .and_then(|t| t.as_str())
@@ -395,7 +395,7 @@ impl McpServer {
 
     /// Return one entry's title, author and content. A missing id is reported
     /// in the text, not as an error.
-    fn tool_get_entry(&self, args: &Value) -> Result<String, String> {
+    pub(crate) fn tool_get_entry(&self, args: &Value) -> Result<String, String> {
         let id = args
             .get("id")
             .and_then(|i| i.as_str())
@@ -412,7 +412,7 @@ impl McpServer {
     }
 
     /// List the collections an entry can be filed into, with their sizes.
-    fn tool_list_collections(&self, _args: &Value) -> Result<String, String> {
+    pub(crate) fn tool_list_collections(&self, _args: &Value) -> Result<String, String> {
         // `list_all_collections`, so this agrees with the dashboard and the
         // CLI. Starred is always present, so there is no empty case.
         let cols = self
@@ -427,7 +427,7 @@ impl McpServer {
     }
 
     /// List the entries in one collection, newest first.
-    fn tool_list_collection_entries(&self, args: &Value) -> Result<String, String> {
+    pub(crate) fn tool_list_collection_entries(&self, args: &Value) -> Result<String, String> {
         let name = args
             .get("collection")
             .and_then(|c| c.as_str())
@@ -459,7 +459,7 @@ impl McpServer {
     }
 
     /// Create a collection. Idempotent: an existing name is reported, not an error.
-    fn tool_create_collection(&self, args: &Value) -> Result<String, String> {
+    pub(crate) fn tool_create_collection(&self, args: &Value) -> Result<String, String> {
         let name = args
             .get("name")
             .and_then(|n| n.as_str())
@@ -481,7 +481,7 @@ impl McpServer {
     }
 
     /// File entries into a collection. An unknown entry id is reported, not dropped.
-    fn tool_add_to_collection(&self, args: &Value) -> Result<String, String> {
+    pub(crate) fn tool_add_to_collection(&self, args: &Value) -> Result<String, String> {
         let name = args
             .get("collection")
             .and_then(|c| c.as_str())
@@ -509,7 +509,7 @@ impl McpServer {
     }
 
     /// Remove entries from a collection.
-    fn tool_remove_from_collection(&self, args: &Value) -> Result<String, String> {
+    pub(crate) fn tool_remove_from_collection(&self, args: &Value) -> Result<String, String> {
         let name = args
             .get("collection")
             .and_then(|c| c.as_str())
@@ -534,7 +534,7 @@ impl McpServer {
     }
 
     /// Delete a collection. The entries themselves stay in the library.
-    fn tool_delete_collection(&self, args: &Value) -> Result<String, String> {
+    pub(crate) fn tool_delete_collection(&self, args: &Value) -> Result<String, String> {
         let name = args
             .get("collection")
             .and_then(|c| c.as_str())
@@ -559,7 +559,7 @@ impl McpServer {
     }
 
     /// Star entries, or unstar them. Idempotent, so re-running is safe.
-    fn tool_star(&self, args: &Value) -> Result<String, String> {
+    pub(crate) fn tool_star(&self, args: &Value) -> Result<String, String> {
         let ids = arg_string_array(args, "entries")?;
         let wanted = args
             .get("starred")

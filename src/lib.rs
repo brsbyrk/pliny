@@ -10,6 +10,7 @@
 //!
 //! Capture anything, search everything. Single binary.
 
+pub mod agent;
 pub mod backup;
 pub mod config;
 pub mod core;

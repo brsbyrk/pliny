@@ -27,6 +27,16 @@ Proven by a green gate and by tests that have been seen to fail:
 - **One implementation per mechanism.** `store::vacuum_into`, `config::db_path`,
   `Store::list_all_collections`.
 - **All four surfaces agree** on the collection list.
+- **The agent surface is declared, not ad hoc.** `src/agent/mod.rs` declares all
+  eleven operations as avlu capabilities and three scopes — `reader` (the four
+  observing ones, `Read` only), `editor` (reads plus the six writes), `admin`
+  (adds `delete_collection`). Handlers delegate to the existing `McpServer` tool
+  methods, so the fenced path and the MCP path cannot drift apart. Eight tests in
+  `tests/agent_surface.rs`, and each one asserts what the fence PREVENTS: a reader
+  naming `note`, a granted name without its effect class, an undeclared
+  capability, a writer reaching `delete_collection`, and a write that returns a
+  plan without running (proved by reading `list_collections` back through the
+  fence, before and after `approve`).
 - **CLI and MCP have tests** (`tests/cli.rs`, `tests/mcp.rs`) driving the real
   binary over the real protocol.
 - **The API binds loopback** unless `PLINY_HOST` says otherwise; a non-loopback

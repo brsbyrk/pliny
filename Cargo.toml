@@ -14,6 +14,7 @@ name = "pliny"
 path = "src/main.rs"
 
 [dependencies]
+avlu = { path = "../avlu" }
 # ── Async runtime ──
 tokio = { version = "1", features = ["rt-multi-thread", "macros", "net", "time", "io-util", "io-std"] }
 
