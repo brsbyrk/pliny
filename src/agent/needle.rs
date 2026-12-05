@@ -9,7 +9,7 @@
 //! false assurance; approval of a `Plan` is what actually protects the store.
 
 use avlu::{Call, ModelAdapter, ModelError, Request, Turn};
-use serde_json::{json, Value};
+use serde_json::{Value, json};
 
 /// A model behind an HTTP loopback bridge.
 pub struct NeedleAdapter {
@@ -30,6 +30,8 @@ impl NeedleAdapter {
     }
 }
 
+/// The capability specs as the JSON tool list the model is shown: name,
+/// description and parameter schema, in the order the surface declared them.
 fn tools_of(request: &Request) -> Vec<Value> {
     request
         .capabilities

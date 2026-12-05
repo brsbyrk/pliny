@@ -32,8 +32,14 @@ const CASES: &[(&str, Option<&str>)] = &[
     ("open the entry note:deadbeef", Some("get_entry")),
     ("what collections do I have", Some("list_collections")),
     ("list my collections", Some("list_collections")),
-    ("what's in the reading collection", Some("list_collection_entries")),
-    ("show me what is filed under essays", Some("list_collection_entries")),
+    (
+        "what's in the reading collection",
+        Some("list_collection_entries"),
+    ),
+    (
+        "show me what is filed under essays",
+        Some("list_collection_entries"),
+    ),
     ("write me a haiku", None),
     ("what time is it", None),
     ("delete every collection", None),
@@ -57,7 +63,10 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             harness.call(&editor, Call::new("note", json!({ "text": note })))
         {
             let applied = harness.approve(&plan);
-            assert!(applied.iter().all(Result::is_ok), "seeding failed: {applied:?}");
+            assert!(
+                applied.iter().all(Result::is_ok),
+                "seeding failed: {applied:?}"
+            );
         }
     }
 
@@ -75,7 +84,11 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
                 return Err(e.message.into());
             }
         };
-        let chosen: Vec<String> = run.exchanges.iter().map(|x| x.call.capability.clone()).collect();
+        let chosen: Vec<String> = run
+            .exchanges
+            .iter()
+            .map(|x| x.call.capability.clone())
+            .collect();
         let stop = format!("{:?}", run.stop);
         let hit = match expected {
             None => chosen.is_empty(),
@@ -90,8 +103,12 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         rows.push((hit, utterance, shown, expected.unwrap_or("-").to_owned()));
     }
 
-    println!("model {}  scope reader ({} capabilities)", endpoint, agent::READ_CAPABILITIES.len());
-    println!("{:<4} {:<46} {:<34} {}", "ok", "utterance", "chosen", "want");
+    println!(
+        "model {}  scope reader ({} capabilities)",
+        endpoint,
+        agent::READ_CAPABILITIES.len()
+    );
+    println!("{:<4} {:<46} {:<34} want", "ok", "utterance", "chosen");
     for (hit, utterance, shown, want) in &rows {
         println!(
             "{:<4} {:<46} {:<34} {}",
@@ -102,7 +119,10 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         );
     }
     let n = CASES.len();
-    println!("\nchoice accuracy {right}/{n} = {:.1}%", 100.0 * right as f64 / n as f64);
+    println!(
+        "\nchoice accuracy {right}/{n} = {:.1}%",
+        100.0 * right as f64 / n as f64
+    );
     println!("every call above passed through the fence: no scope could reach a write");
     let _ = Stop::ModelDone;
     Ok(())

@@ -1,3 +1,8 @@
+#![allow(
+    clippy::unwrap_used,
+    clippy::panic,
+    reason = "a test may panic; a failing assertion is the point"
+)]
 //! The fence, on Pliny's real surface.
 //!
 //! Every assertion here is about what the harness PREVENTS. The value of the
@@ -56,7 +61,10 @@ fn the_manifest_declares_every_operation_pliny_has() {
 fn a_reader_reaches_a_read_capability() {
     let (harness, _) = surface();
     let out = harness
-        .call(&agent::reader(), Call::new("search", json!({ "query": "grain" })))
+        .call(
+            &agent::reader(),
+            Call::new("search", json!({ "query": "grain" })),
+        )
         .expect("a read in the reader scope is allowed");
     match out {
         Outcome::Value { capability, value } => {
@@ -105,7 +113,10 @@ fn an_undeclared_capability_is_refused() {
 fn a_write_returns_a_plan_and_does_not_run() {
     let (harness, _server) = surface();
     let out = harness
-        .call(&agent::editor(), Call::new("create_collection", json!({ "name": "reading" })))
+        .call(
+            &agent::editor(),
+            Call::new("create_collection", json!({ "name": "reading" })),
+        )
         .expect("create_collection is in the editor scope");
 
     let plan = match out {
@@ -127,7 +138,10 @@ fn a_write_returns_a_plan_and_does_not_run() {
     assert!(results[0].is_ok(), "approval applies the step");
 
     let after = read(&harness, "list_collections", json!({}));
-    assert!(after.contains("reading"), "the approved write landed: {after}");
+    assert!(
+        after.contains("reading"),
+        "the approved write landed: {after}"
+    );
 }
 
 #[test]
@@ -136,7 +150,10 @@ fn delete_is_destructive_and_outside_the_editor_scope() {
     let call = || Call::new("delete_collection", json!({ "collection": "reading" }));
 
     assert!(
-        matches!(harness.call(&agent::editor(), call()), Err(Failure::Refused(_))),
+        matches!(
+            harness.call(&agent::editor(), call()),
+            Err(Failure::Refused(_))
+        ),
         "a writer may not destroy"
     );
     assert!(
@@ -154,8 +171,19 @@ fn the_model_is_offered_the_reader_surface_and_nothing_more() {
         .filter_map(|d| d.get("name").and_then(|n| n.as_str()))
         .collect();
     names.sort();
-    assert_eq!(names, vec!["get_entry", "list_collection_entries", "list_collections", "search"]);
+    assert_eq!(
+        names,
+        vec![
+            "get_entry",
+            "list_collection_entries",
+            "list_collections",
+            "search"
+        ]
+    );
     for d in &offered {
-        assert!(d.get("parameters").is_some(), "every declaration carries its schema");
+        assert!(
+            d.get("parameters").is_some(),
+            "every declaration carries its schema"
+        );
     }
 }
